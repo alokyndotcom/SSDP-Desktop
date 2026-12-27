@@ -1,3 +1,4 @@
+use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use tauri::webview::WebviewWindowBuilder;
@@ -223,15 +224,17 @@ fn capture_virtual_desktop() -> Result<CapturedDesktop, String> {
 
 pub fn begin_region_selection<R: Runtime>(app: &AppHandle<R>) {
     let started = Instant::now();
-    hide_overlay(app);
-    {
-        let state = app.state::<AppState>();
-        *state.capture.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    let state = app.state::<AppState>();
+    if state.selection_active.swap(true, Ordering::SeqCst) {
+        return;
     }
+    hide_overlay(app);
+    *state.capture.lock().unwrap_or_else(|e| e.into_inner()) = None;
 
     let bounds = match virtual_bounds() {
         Ok(bounds) => bounds,
         Err(err) => {
+            state.selection_active.store(false, Ordering::SeqCst);
             let _ = app.emit("screenshot-error", err);
             return;
         }
@@ -240,6 +243,7 @@ pub fn begin_region_selection<R: Runtime>(app: &AppHandle<R>) {
     let capture = match capture_virtual_desktop() {
         Ok(capture) => capture,
         Err(err) => {
+            state.selection_active.store(false, Ordering::SeqCst);
             eprintln!("[ssdp] {err}");
             let _ = app.emit("screenshot-error", err);
             return;
@@ -247,11 +251,7 @@ pub fn begin_region_selection<R: Runtime>(app: &AppHandle<R>) {
     };
 
     ensure_overlay_window(app, &bounds);
-
-    {
-        let state = app.state::<AppState>();
-        *state.capture.lock().unwrap_or_else(|e| e.into_inner()) = Some(capture);
-    }
+    *state.capture.lock().unwrap_or_else(|e| e.into_inner()) = Some(capture);
 
     if let Some(window) = app.get_webview_window(OVERLAY_LABEL) {
         let _ = window.set_always_on_top(true);
@@ -264,6 +264,7 @@ pub fn begin_region_selection<R: Runtime>(app: &AppHandle<R>) {
             started.elapsed().as_millis()
         );
     } else {
+        state.selection_active.store(false, Ordering::SeqCst);
         let _ = app.emit(
             "screenshot-error",
             "Could not open selection overlay".to_string(),
@@ -284,6 +285,7 @@ pub fn get_overlay_snapshot(state: State<'_, AppState>) -> Result<String, String
 pub fn cancel_selection(app: AppHandle, state: State<'_, AppState>) {
     hide_overlay(&app);
     *state.capture.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    state.selection_active.store(false, Ordering::SeqCst);
 }
 
 #[tauri::command]
@@ -298,6 +300,7 @@ pub fn complete_selection(
     viewport_h: f64,
 ) -> Result<SelectionResult, String> {
     hide_overlay(&app);
+    state.selection_active.store(false, Ordering::SeqCst);
 
     let cap = state
         .capture

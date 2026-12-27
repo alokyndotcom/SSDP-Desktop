@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{Sender, SyncSender};
 use std::sync::Mutex;
 
@@ -30,4 +31,5 @@ pub struct AppState {
     pub config_path: PathBuf,
     pub capture: Mutex<Option<CapturedDesktop>>,
     pub clipboard_tx: Mutex<Sender<ClipboardJob>>,
+    pub selection_active: AtomicBool,
 }

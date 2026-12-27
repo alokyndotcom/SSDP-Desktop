@@ -9,6 +9,7 @@ mod state;
 mod tray;
 mod updater;
 
+use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
 
 use tauri::tray::TrayIconBuilder;
@@ -97,6 +98,7 @@ pub fn run() {
                 config_path,
                 capture: Mutex::new(None),
                 clipboard_tx: Mutex::new(clipboard_tx),
+                selection_active: AtomicBool::new(false),
             });
 
             if let Some(window) = app.get_webview_window("settings") {

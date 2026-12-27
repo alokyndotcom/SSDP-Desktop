@@ -34,10 +34,14 @@ pub fn register(app: &AppHandle, shortcut: &str) -> Result<(), String> {
     let printscreen = is_printscreen(shortcut);
 
     #[cfg(target_os = "windows")]
-    if printscreen && HOOK_READY.load(Ordering::Relaxed) {
-        let _ = app.global_shortcut().unregister_all();
-        PRINTSCREEN_MODE.store(true, Ordering::Relaxed);
-        return Ok(());
+    if printscreen {
+        win_hook::disable_snipping_tool();
+        if HOOK_READY.load(Ordering::Relaxed) {
+            PRINTSCREEN_MODE.store(true, Ordering::Relaxed);
+            let _ = app.global_shortcut().unregister_all();
+            let _ = app.global_shortcut().register(shortcut);
+            return Ok(());
+        }
     }
 
     PRINTSCREEN_MODE.store(false, Ordering::Relaxed);
@@ -145,10 +149,14 @@ mod win_hook {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_SNAPSHOT,
     };
+    use windows_sys::Win32::System::Registry::{
+        RegCloseKey, RegOpenKeyExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE,
+        REG_DWORD,
+    };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, DispatchMessageW, GetMessageW, SetWindowsHookExW, TranslateMessage,
-        UnhookWindowsHookEx, KBDLLHOOKSTRUCT, MSG, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP,
-        WM_SYSKEYDOWN, WM_SYSKEYUP,
+        CallNextHookEx, DispatchMessageW, GetMessageW, SetTimer, SetWindowsHookExW,
+        TranslateMessage, UnhookWindowsHookEx, KBDLLHOOKSTRUCT, MSG, WH_KEYBOARD_LL, WM_KEYDOWN,
+        WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER,
     };
 
     use super::{APP_HANDLE, PRINTSCREEN_MODE, PRINTSCREEN_PASSTHROUGH};
@@ -206,10 +214,44 @@ mod win_hook {
         CallNextHookEx(ptr::null_mut(), code, wparam, lparam)
     }
 
+    pub fn disable_snipping_tool() {
+        let subkey: Vec<u16> = "Control Panel\\Keyboard"
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        let name: Vec<u16> = "PrintScreenKeyForSnippingEnabled"
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        unsafe {
+            let mut key: HKEY = ptr::null_mut();
+            if RegOpenKeyExW(
+                HKEY_CURRENT_USER,
+                subkey.as_ptr(),
+                0,
+                KEY_SET_VALUE,
+                &mut key,
+            ) != 0
+            {
+                return;
+            }
+            let value: u32 = 0;
+            let _ = RegSetValueExW(
+                key,
+                name.as_ptr(),
+                0,
+                REG_DWORD,
+                &value as *const u32 as *const u8,
+                std::mem::size_of::<u32>() as u32,
+            );
+            RegCloseKey(key);
+        }
+    }
+
     pub fn install() -> bool {
         let (tx, rx) = mpsc::sync_channel::<bool>(1);
         std::thread::spawn(move || unsafe {
-            let hook = SetWindowsHookExW(
+            let mut hook = SetWindowsHookExW(
                 WH_KEYBOARD_LL,
                 Some(hook_proc),
                 GetModuleHandleW(ptr::null()),
@@ -220,8 +262,24 @@ mod win_hook {
                 return;
             }
             let _ = tx.send(true);
+            SetTimer(ptr::null_mut(), 0, 15_000, None);
             let mut msg: MSG = zeroed();
             while GetMessageW(&mut msg, ptr::null_mut(), 0, 0) > 0 {
+                if msg.message == WM_TIMER {
+                    let replacement = SetWindowsHookExW(
+                        WH_KEYBOARD_LL,
+                        Some(hook_proc),
+                        GetModuleHandleW(ptr::null()),
+                        0,
+                    );
+                    if !replacement.is_null() {
+                        if !hook.is_null() {
+                            UnhookWindowsHookEx(hook);
+                        }
+                        hook = replacement;
+                    }
+                    continue;
+                }
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
