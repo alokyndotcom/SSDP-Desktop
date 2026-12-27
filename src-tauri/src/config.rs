@@ -27,6 +27,8 @@ pub struct Config {
     #[serde(default = "default_true")]
     pub cloud_sending: bool,
     #[serde(default)]
+    pub cloud_sending_shortcut: String,
+    #[serde(default)]
     pub offline_save_dir: String,
     #[serde(default)]
     pub desktop_setup_done: bool,
@@ -58,6 +60,7 @@ impl Default for Config {
             account_email: String::new(),
             expiry: default_expiry(),
             cloud_sending: true,
+            cloud_sending_shortcut: String::new(),
             offline_save_dir: String::new(),
             desktop_setup_done: false,
             appimage_path: String::new(),
@@ -73,6 +76,7 @@ pub struct SettingsPayload {
     pub shortcut_error: Option<String>,
     pub expiry: String,
     pub cloud_sending: bool,
+    pub cloud_sending_shortcut: String,
     pub offline_save_dir: String,
     pub account_email: String,
     pub access_token: String,
@@ -93,6 +97,7 @@ pub fn make_settings_payload(
         shortcut_error,
         expiry: cfg.expiry.clone(),
         cloud_sending: cfg.cloud_sending,
+        cloud_sending_shortcut: cfg.cloud_sending_shortcut.clone(),
         offline_save_dir,
         account_email: cfg.account_email.clone(),
         access_token: cfg.access_token.clone(),

@@ -88,17 +88,24 @@
     return err.message || String(err);
   }
 
-  function create({ tauri, elements, onError, onStateChange }) {
-    let current = "PrintScreen";
+  function create({
+    tauri,
+    elements,
+    onError,
+    onStateChange,
+    defaultValue = "PrintScreen",
+    allowEmpty = false,
+  }) {
+    let current = allowEmpty ? "" : defaultValue;
     let pending = null;
     let recording = false;
     let busy = false;
     let preview = "";
 
     function render() {
-      const activeValue = pending || current;
+      const activeValue = pending !== null ? pending : current;
       elements.display.classList.toggle("is-recording", recording);
-      elements.display.classList.toggle("is-pending", !recording && Boolean(pending));
+      elements.display.classList.toggle("is-pending", !recording && pending !== null);
       elements.value.textContent = recording
         ? preview || "Press keys..."
         : formatShortcut(activeValue);
@@ -106,12 +113,17 @@
         ? "Press Esc to cancel"
         : busy
           ? "Restoring shortcut..."
-          : pending
+          : pending !== null
             ? "Press Save to apply"
-            : "Current shortcut";
+            : activeValue
+              ? "Current shortcut"
+              : "Not set";
       elements.recordBtn.textContent = recording ? "Cancel" : busy ? "Please wait..." : "Record";
       elements.recordBtn.disabled = busy && !recording;
       elements.recordBtn.setAttribute("aria-pressed", recording ? "true" : "false");
+      if (elements.clearBtn) {
+        elements.clearBtn.disabled = busy || recording || (!activeValue && pending === null);
+      }
       if (onStateChange) onStateChange();
     }
 
@@ -188,6 +200,15 @@
       else void start();
     });
 
+    if (elements.clearBtn) {
+      elements.clearBtn.addEventListener("click", () => {
+        if (recording || busy) return;
+        notifyError(null);
+        pending = "";
+        render();
+      });
+    }
+
     window.addEventListener("keydown", handleKeyDown, true);
     window.addEventListener("blur", () => {
       if (recording) void finish(null);
@@ -197,15 +218,15 @@
 
     return {
       setCurrent(value, { preservePending = false } = {}) {
-        current = value || "PrintScreen";
+        current = value || (allowEmpty ? "" : defaultValue);
         if (!preservePending) pending = null;
         render();
       },
       shortcutToSave() {
-        return pending || current;
+        return pending !== null ? pending : current;
       },
       hasPending() {
-        return Boolean(pending);
+        return pending !== null;
       },
       isRecording() {
         return recording;

@@ -13,13 +13,36 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
 
 use tauri::tray::TrayIconBuilder;
-use tauri::{Emitter, Manager, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, Runtime, WindowEvent};
 use tauri_plugin_global_shortcut::ShortcutState;
 use tauri_plugin_notification::NotificationExt;
 
 use config::{load_config, save_config};
 use state::AppState;
 use tray::{build_tray_menu, show_settings, toggle_login, APP_TRAY_ID};
+
+fn toggle_cloud_sending<R: Runtime>(app: &AppHandle<R>) {
+    let state = app.state::<AppState>();
+    let (enabled, cfg) = {
+        let mut guard = state.config.lock().unwrap_or_else(|e| e.into_inner());
+        guard.cloud_sending = !guard.cloud_sending;
+        (guard.cloud_sending, guard.clone())
+    };
+    if let Err(err) = save_config(&state.config_path, &cfg) {
+        eprintln!("[ssdp] could not save config: {err}");
+    }
+    let _ = app.emit("cloud-sending-changed", enabled);
+    let _ = app
+        .notification()
+        .builder()
+        .title("Cloud sending")
+        .body(if enabled {
+            "On - captures upload to SSDP"
+        } else {
+            "Off - captures stay local"
+        })
+        .show();
+}
 
 pub fn run() {
     tauri::Builder::default()
@@ -35,8 +58,22 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(|app, _shortcut, event| {
-                    if event.state() == ShortcutState::Pressed {
+                .with_handler(|app, shortcut, event| {
+                    if event.state() != ShortcutState::Pressed {
+                        return;
+                    }
+                    let state = app.state::<AppState>();
+                    let (primary, cloud) = {
+                        let cfg = state.config.lock().unwrap_or_else(|e| e.into_inner());
+                        (
+                            cfg.shortcut.clone(),
+                            cfg.cloud_sending_shortcut.clone(),
+                        )
+                    };
+                    let pressed = shortcut.to_string();
+                    if !cloud.trim().is_empty() && shortcuts::same_hotkey(&cloud, &pressed) {
+                        toggle_cloud_sending(app);
+                    } else if shortcuts::same_hotkey(&primary, &pressed) {
                         capture::begin_region_selection(app);
                     }
                 })
@@ -62,7 +99,11 @@ pub fn run() {
 
             shortcuts::install(app.handle());
             let mut shortcut_error: Option<String> = None;
-            if let Err(msg) = shortcuts::register(app.handle(), cfg.shortcut.as_str()) {
+            if let Err(msg) = shortcuts::register_all(
+                app.handle(),
+                cfg.shortcut.as_str(),
+                cfg.cloud_sending_shortcut.as_str(),
+            ) {
                 eprintln!("[ssdp] {msg}");
                 shortcut_error = Some(msg);
             }

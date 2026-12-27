@@ -21,7 +21,7 @@
         <span class="crumb">Settings</span>
       </div>
       <div class="topbar-actions">
-        <span id="version" class="mono-meta">v0.3.15</span>
+        <span id="version" class="mono-meta">v0.3.16</span>
         <button id="supportBtn" class="btn btn-outline btn-compact" type="button">Support</button>
       </div>
     </header>
@@ -106,6 +106,20 @@
             <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
           </button>
         </div>
+        <div id="cloudShortcutDisplay" class="shortcut-display" aria-live="polite">
+          <span id="cloudShortcutValue" class="shortcut-value">Not set</span>
+          <span id="cloudShortcutMeta" class="shortcut-meta">Not set</span>
+        </div>
+        <div class="shortcut-buttons">
+          <button id="recordCloudShortcutBtn" class="btn btn-outline" type="button" aria-pressed="false">Record</button>
+          <button id="clearCloudShortcutBtn" class="btn btn-outline" type="button">Clear</button>
+          <button id="saveCloudShortcutBtn" class="btn" type="button">Save</button>
+        </div>
+        <div id="cloudShortcutError" class="alert hidden" role="alert"></div>
+        <p class="hint">
+          Press this shortcut anywhere to switch cloud sending on or off without opening Settings.
+          Click Record, press the keys you want, then Save. <code>Esc</code> cancels recording.
+        </p>
       </section>
 
       <section class="card">

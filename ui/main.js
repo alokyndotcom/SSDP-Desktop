@@ -21,6 +21,13 @@ const shortcutDisplay = document.getElementById("shortcutDisplay");
 const shortcutValue = document.getElementById("shortcutValue");
 const shortcutMeta = document.getElementById("shortcutMeta");
 const recordShortcutBtn = document.getElementById("recordShortcutBtn");
+const cloudShortcutDisplay = document.getElementById("cloudShortcutDisplay");
+const cloudShortcutValue = document.getElementById("cloudShortcutValue");
+const cloudShortcutMeta = document.getElementById("cloudShortcutMeta");
+const recordCloudShortcutBtn = document.getElementById("recordCloudShortcutBtn");
+const clearCloudShortcutBtn = document.getElementById("clearCloudShortcutBtn");
+const saveCloudShortcutBtn = document.getElementById("saveCloudShortcutBtn");
+const cloudShortcutError = document.getElementById("cloudShortcutError");
 
 const autostartToggle = document.getElementById("autostartToggle");
 const autostartError = document.getElementById("autostartError");
@@ -51,7 +58,9 @@ let heartbeatGeneration = 0;
 const HEARTBEAT_INTERVAL_MS = 30 * 60 * 1000;
 
 let savedShortcut = "PrintScreen";
+let savedCloudShortcut = "";
 let recorder = null;
+let cloudRecorder = null;
 let autostartEnabled = false;
 let autostartBusy = false;
 let cloudSending = true;
@@ -135,9 +144,17 @@ function clockLabel(date) {
   });
 }
 
+function shortcutRecordersBusy() {
+  return Boolean(
+    (recorder && (recorder.isRecording() || recorder.isBusy())) ||
+      (cloudRecorder && (cloudRecorder.isRecording() || cloudRecorder.isBusy())),
+  );
+}
+
 function syncSaveButtons() {
-  const busy = Boolean(recorder && (recorder.isRecording() || recorder.isBusy()));
+  const busy = shortcutRecordersBusy();
   saveBtn.disabled = connecting || busy;
+  if (saveCloudShortcutBtn) saveCloudShortcutBtn.disabled = connecting || busy;
   if (saveOfflineBtn) saveOfflineBtn.disabled = connecting;
 }
 
@@ -277,6 +294,16 @@ function renderShortcutError(err) {
   }
 }
 
+function renderCloudShortcutError(err) {
+  if (err) {
+    cloudShortcutError.textContent = err;
+    cloudShortcutError.classList.remove("hidden");
+  } else {
+    cloudShortcutError.textContent = "";
+    cloudShortcutError.classList.add("hidden");
+  }
+}
+
 function renderOfflineError(err) {
   if (err) {
     offlineError.textContent = err;
@@ -316,6 +343,8 @@ async function toggleCloudSending() {
   const ok = await savePreferences({
     usePendingShortcut: false,
     preserveShortcutPending: true,
+    usePendingCloudShortcut: false,
+    preserveCloudPending: true,
     silent: true,
   });
   cloudSendingBusy = false;
@@ -396,15 +425,21 @@ function stopConnecting(message) {
   }
 }
 
-function applySettings(settings, { preserveShortcutPending = false } = {}) {
+function applySettings(
+  settings,
+  { preserveShortcutPending = false, preserveCloudPending = false } = {},
+) {
   savedShortcut = settings.shortcut || "PrintScreen";
+  savedCloudShortcut = settings.cloud_sending_shortcut || "";
   recorder.setCurrent(savedShortcut, { preservePending: preserveShortcutPending });
+  cloudRecorder.setCurrent(savedCloudShortcut, { preservePending: preserveCloudPending });
   expirySelect.value = settings.expiry || "never";
   cloudSending = settings.cloud_sending !== false;
   renderCloudSending();
   if (offlineDirInput) offlineDirInput.value = settings.offline_save_dir || "";
-  versionEl.textContent = `v${settings.version || "0.3.15"}`;
+  versionEl.textContent = `v${settings.version || "0.3.16"}`;
   renderShortcutError(settings.shortcut_error);
+  renderCloudShortcutError(null);
   renderOfflineError(null);
   setAuthState(!!settings.logged_in, settings.account_email || "");
 }
@@ -436,6 +471,8 @@ async function chooseOfflineFolder() {
       await savePreferences({
         usePendingShortcut: false,
         preserveShortcutPending: true,
+        usePendingCloudShortcut: false,
+        preserveCloudPending: true,
         successToast: "Offline folder saved",
       });
     }
@@ -450,14 +487,19 @@ async function chooseOfflineFolder() {
 
 async function savePreferences(options = {}) {
   if (!tauri) return false;
-  if (recorder.isRecording() || recorder.isBusy()) return false;
+  if (shortcutRecordersBusy()) return false;
   renderShortcutError(null);
+  renderCloudShortcutError(null);
   renderOfflineError(null);
 
   const usePendingShortcut = options.usePendingShortcut !== false;
   const shortcut = usePendingShortcut ? recorder.shortcutToSave() : savedShortcut;
+  const usePendingCloudShortcut = options.usePendingCloudShortcut !== false;
+  const cloudSendingShortcut = usePendingCloudShortcut
+    ? cloudRecorder.shortcutToSave()
+    : savedCloudShortcut;
   const offline_save_dir = offlineDirInput ? offlineDirInput.value.trim() : "";
-  const buttons = [saveBtn, saveOfflineBtn].filter(Boolean);
+  const buttons = [saveBtn, saveCloudShortcutBtn, saveOfflineBtn].filter(Boolean);
   const wasDisabled = buttons.map((button) => button.disabled);
   buttons.forEach((button) => {
     button.disabled = true;
@@ -468,10 +510,12 @@ async function savePreferences(options = {}) {
       shortcut,
       expiry: expirySelect.value,
       cloudSending,
+      cloudSendingShortcut,
       offlineSaveDir: offline_save_dir,
     });
     applySettings(settings, {
       preserveShortcutPending: options.preserveShortcutPending === true && recorder.hasPending(),
+      preserveCloudPending: options.preserveCloudPending === true && cloudRecorder.hasPending(),
     });
     if (!options.silent) showToast(options.successToast || "Settings saved", "ok");
     return true;
@@ -479,6 +523,8 @@ async function savePreferences(options = {}) {
     const message = typeof err === "string" ? err : (err && err.message) || String(err);
     if (/offline|folder/i.test(message)) {
       renderOfflineError(message);
+    } else if (/cloud sending shortcut/i.test(message)) {
+      renderCloudShortcutError(message);
     } else {
       renderShortcutError(message);
     }
@@ -620,6 +666,23 @@ recorder = window.SSDPShortcutRecorder.create({
   },
 });
 
+cloudRecorder = window.SSDPShortcutRecorder.create({
+  tauri,
+  elements: {
+    display: cloudShortcutDisplay,
+    value: cloudShortcutValue,
+    meta: cloudShortcutMeta,
+    recordBtn: recordCloudShortcutBtn,
+    clearBtn: clearCloudShortcutBtn,
+  },
+  defaultValue: "",
+  allowEmpty: true,
+  onError: (message) => renderCloudShortcutError(message),
+  onStateChange: () => {
+    if (cloudRecorder) syncSaveButtons();
+  },
+});
+
 const updater = window.SSDPUpdater.create({
   tauri,
   elements: {
@@ -635,11 +698,16 @@ const updater = window.SSDPUpdater.create({
 });
 
 saveBtn.addEventListener("click", () => savePreferences());
+if (saveCloudShortcutBtn) {
+  saveCloudShortcutBtn.addEventListener("click", () => savePreferences());
+}
 if (saveOfflineBtn) {
   saveOfflineBtn.addEventListener("click", () =>
     savePreferences({
       usePendingShortcut: false,
       preserveShortcutPending: true,
+      usePendingCloudShortcut: false,
+      preserveCloudPending: true,
       successToast: "Offline folder saved",
     }),
   );
@@ -677,6 +745,8 @@ expirySelect.addEventListener("change", () => {
     silent: true,
     usePendingShortcut: false,
     preserveShortcutPending: true,
+    usePendingCloudShortcut: false,
+    preserveCloudPending: true,
   }).then(() => showToast("Image expiry saved", "ok"));
 });
 
@@ -718,6 +788,13 @@ async function wireEvents() {
 
   await listen("screenshot-error", (event) => {
     showToast(`Screenshot failed: ${event.payload}`, "error");
+  });
+
+  await listen("cloud-sending-changed", (event) => {
+    cloudSending = Boolean(event.payload);
+    renderCloudSending();
+    renderAccount();
+    showToast(cloudSending ? "Cloud sending on" : "Cloud sending off - captures stay local", "ok");
   });
 
   await listen("auth-changed", async (event) => {

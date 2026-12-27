@@ -2,7 +2,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
 use tauri::AppHandle;
-use tauri_plugin_global_shortcut::GlobalShortcutExt;
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 
 static PRINTSCREEN_MODE: AtomicBool = AtomicBool::new(false);
 static PRINTSCREEN_PASSTHROUGH: AtomicBool = AtomicBool::new(false);
@@ -28,10 +28,34 @@ pub fn install(app: &AppHandle) {
 
 pub fn set_recording(recording: bool) {
     PRINTSCREEN_PASSTHROUGH.store(recording, Ordering::Relaxed);
+    #[cfg(target_os = "windows")]
+    {
+        win_hook::reset_swallowed();
+        if !recording {
+            win_hook::disable_snipping_tool();
+        }
+    }
 }
 
-pub fn register(app: &AppHandle, shortcut: &str) -> Result<(), String> {
-    let printscreen = is_printscreen(shortcut);
+pub fn same_hotkey(a: &str, b: &str) -> bool {
+    let (Ok(left), Ok(right)) = (a.parse::<Shortcut>(), b.parse::<Shortcut>()) else {
+        return false;
+    };
+    left.mods == right.mods && left.key == right.key
+}
+
+fn register_extra(app: &AppHandle, shortcut: &str) -> Result<(), String> {
+    let trimmed = shortcut.trim();
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+    app.global_shortcut()
+        .register(trimmed)
+        .map_err(|err| format!("Could not register cloud sending shortcut '{trimmed}': {err}"))
+}
+
+pub fn register_all(app: &AppHandle, primary: &str, cloud: &str) -> Result<(), String> {
+    let printscreen = is_printscreen(primary);
 
     #[cfg(target_os = "windows")]
     if printscreen {
@@ -39,7 +63,8 @@ pub fn register(app: &AppHandle, shortcut: &str) -> Result<(), String> {
         if HOOK_READY.load(Ordering::Relaxed) {
             PRINTSCREEN_MODE.store(true, Ordering::Relaxed);
             let _ = app.global_shortcut().unregister_all();
-            let _ = app.global_shortcut().register(shortcut);
+            let _ = app.global_shortcut().register(primary);
+            register_extra(app, cloud)?;
             return Ok(());
         }
     }
@@ -54,26 +79,17 @@ pub fn register(app: &AppHandle, shortcut: &str) -> Result<(), String> {
     };
 
     let _ = app.global_shortcut().unregister_all();
-    match app.global_shortcut().register(shortcut) {
-        Ok(()) => {
-            if printscreen {
-                #[cfg(target_os = "windows")]
-                if HOOK_READY.load(Ordering::Relaxed) {
-                    PRINTSCREEN_MODE.store(true, Ordering::Relaxed);
-                }
-            }
-            Ok(())
+    if let Err(err) = app.global_shortcut().register(primary) {
+        #[cfg(target_os = "linux")]
+        if !released.is_empty() {
+            restore_desktop_printscreen(&released);
         }
-        Err(first_err) => {
-            #[cfg(target_os = "linux")]
-            if !released.is_empty() {
-                restore_desktop_printscreen(&released);
-            }
-            #[cfg(not(target_os = "linux"))]
-            let _ = printscreen;
-            Err(format!("Could not register '{shortcut}': {first_err}"))
-        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = printscreen;
+        return Err(format!("Could not register '{primary}': {err}"));
     }
+    register_extra(app, cloud)?;
+    Ok(())
 }
 
 #[cfg(target_os = "linux")]
@@ -150,8 +166,8 @@ mod win_hook {
         GetAsyncKeyState, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_SNAPSHOT,
     };
     use windows_sys::Win32::System::Registry::{
-        RegCloseKey, RegOpenKeyExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE,
-        REG_DWORD,
+        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER,
+        KEY_QUERY_VALUE, KEY_SET_VALUE, REG_DWORD,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, DispatchMessageW, GetMessageW, PeekMessageW, SendMessageTimeoutW,
@@ -164,6 +180,10 @@ mod win_hook {
 
     static LAST_TRIGGER: AtomicU64 = AtomicU64::new(0);
     static PRINTSCREEN_SWALLOWED: AtomicBool = AtomicBool::new(false);
+
+    pub fn reset_swallowed() {
+        PRINTSCREEN_SWALLOWED.store(false, Ordering::Relaxed);
+    }
 
     fn key_down(vk: i32) -> bool {
         unsafe { GetAsyncKeyState(vk) < 0 }
@@ -219,32 +239,56 @@ mod win_hook {
         CallNextHookEx(ptr::null_mut(), code, wparam, lparam)
     }
 
+    unsafe fn registry_value_is_zero(key: HKEY, name: &[u16]) -> bool {
+        let mut value: u32 = 0;
+        let mut value_size: u32 = std::mem::size_of::<u32>() as u32;
+        let mut value_type: u32 = 0;
+        RegQueryValueExW(
+            key,
+            name.as_ptr(),
+            ptr::null(),
+            &mut value_type,
+            &mut value as *mut u32 as *mut u8,
+            &mut value_size,
+        ) == 0
+            && value_type == REG_DWORD
+            && value_size == std::mem::size_of::<u32>() as u32
+            && value == 0
+    }
+
     pub fn disable_snipping_tool() {
         let subkey: Vec<u16> = "Control Panel\\Keyboard"
             .encode_utf16()
             .chain(std::iter::once(0))
             .collect();
+        let names: Vec<Vec<u16>> = [
+            "PrintScreenKeyForSnippingEnabled",
+            "PrintScreenKeyForSnippingTool",
+        ]
+        .into_iter()
+        .map(|value_name| value_name.encode_utf16().chain(std::iter::once(0)).collect())
+        .collect();
         unsafe {
             let mut key: HKEY = ptr::null_mut();
             if RegOpenKeyExW(
                 HKEY_CURRENT_USER,
                 subkey.as_ptr(),
                 0,
-                KEY_SET_VALUE,
+                KEY_QUERY_VALUE | KEY_SET_VALUE,
                 &mut key,
             ) != 0
             {
                 return;
             }
+            let all_zero = names
+                .iter()
+                .all(|name| registry_value_is_zero(key, name.as_slice()));
+            if all_zero {
+                RegCloseKey(key);
+                return;
+            }
             let value: u32 = 0;
-            for value_name in [
-                "PrintScreenKeyForSnippingEnabled",
-                "PrintScreenKeyForSnippingTool",
-            ] {
-                let name: Vec<u16> = value_name
-                    .encode_utf16()
-                    .chain(std::iter::once(0))
-                    .collect();
+            for name in &names {
                 let _ = RegSetValueExW(
                     key,
                     name.as_ptr(),
@@ -274,6 +318,7 @@ mod win_hook {
     }
 
     pub fn install() -> bool {
+        disable_snipping_tool();
         let (tx, rx) = mpsc::sync_channel::<bool>(1);
         std::thread::spawn(move || unsafe {
             let mut queue_msg: MSG = zeroed();
@@ -293,6 +338,9 @@ mod win_hook {
             let mut msg: MSG = zeroed();
             while GetMessageW(&mut msg, ptr::null_mut(), 0, 0) > 0 {
                 if msg.message == WM_TIMER {
+                    if PRINTSCREEN_MODE.load(Ordering::Relaxed) {
+                        disable_snipping_tool();
+                    }
                     let replacement = SetWindowsHookExW(
                         WH_KEYBOARD_LL,
                         Some(hook_proc),

@@ -43,28 +43,38 @@ pub fn save_settings(
     shortcut: String,
     expiry: String,
     cloud_sending: bool,
+    cloud_sending_shortcut: String,
     offline_save_dir: String,
 ) -> Result<SettingsPayload, String> {
     let new_shortcut = normalize_shortcut(&shortcut)?;
+    let new_cloud_shortcut = if cloud_sending_shortcut.trim().is_empty() {
+        String::new()
+    } else {
+        normalize_shortcut(&cloud_sending_shortcut)?
+    };
+    if !new_cloud_shortcut.is_empty()
+        && shortcuts::same_hotkey(&new_shortcut, &new_cloud_shortcut)
+    {
+        return Err("Cloud sending shortcut must be different from the Image Hosting shortcut.".to_string());
+    }
     let new_expiry = normalize_expiry(&expiry)?;
     let offline_dir = resolve_offline_dir(&app, &offline_save_dir);
     fs::create_dir_all(&offline_dir)
         .map_err(|e| format!("Could not create offline folder {}: {e}", offline_dir.display()))?;
     let offline_dir = offline_dir.to_string_lossy().to_string();
-    let old_shortcut = state
-        .config
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .shortcut
-        .clone();
+    let (old_shortcut, old_cloud_shortcut) = {
+        let guard = state.config.lock().unwrap_or_else(|e| e.into_inner());
+        (guard.shortcut.clone(), guard.cloud_sending_shortcut.clone())
+    };
 
-    match shortcuts::register(&app, new_shortcut.as_str()) {
+    match shortcuts::register_all(&app, &new_shortcut, &new_cloud_shortcut) {
         Ok(()) => {
             let cfg = {
                 let mut guard = state.config.lock().unwrap_or_else(|e| e.into_inner());
                 guard.shortcut = new_shortcut;
                 guard.expiry = new_expiry;
                 guard.cloud_sending = cloud_sending;
+                guard.cloud_sending_shortcut = new_cloud_shortcut;
                 guard.offline_save_dir = offline_dir.clone();
                 guard.clone()
             };
@@ -76,7 +86,7 @@ pub fn save_settings(
             Ok(make_settings_payload(&cfg, None, offline_dir))
         }
         Err(msg) => {
-            let _ = shortcuts::register(&app, old_shortcut.as_str());
+            let _ = shortcuts::register_all(&app, &old_shortcut, &old_cloud_shortcut);
             *state
                 .shortcut_error
                 .lock()
@@ -100,13 +110,14 @@ pub fn set_shortcut_recording(
             .map_err(|err| err.to_string());
     }
 
-    let shortcut = state
-        .config
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .shortcut
-        .clone();
-    match shortcuts::register(&app, shortcut.as_str()) {
+    let (shortcut, cloud_shortcut) = {
+        let guard = state.config.lock().unwrap_or_else(|e| e.into_inner());
+        (
+            guard.shortcut.clone(),
+            guard.cloud_sending_shortcut.clone(),
+        )
+    };
+    match shortcuts::register_all(&app, &shortcut, &cloud_shortcut) {
         Ok(()) => {
             *state
                 .shortcut_error
