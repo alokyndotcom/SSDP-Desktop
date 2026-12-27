@@ -21,7 +21,7 @@
         <span class="crumb">Settings</span>
       </div>
       <div class="topbar-actions">
-        <span id="version" class="mono-meta">v0.3.0</span>
+        <span id="version" class="mono-meta">v0.3.1</span>
         <button id="supportBtn" class="btn btn-outline btn-compact" type="button">Support</button>
       </div>
     </header>
@@ -81,6 +81,26 @@
           Online saving uploads the capture and copies its link. Offline saving copies the image and writes a
           file here.
         </p>
+      </section>
+
+      <section class="card">
+        <div class="setting-row">
+          <div class="card-heading">
+            <p class="eyebrow">Startup</p>
+            <p class="desc">Start SSDP in the tray when you sign in to your computer.</p>
+          </div>
+          <button
+            id="autostartToggle"
+            class="switch"
+            type="button"
+            role="switch"
+            aria-checked="false"
+            aria-label="Start SSDP when I sign in"
+          >
+            <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+          </button>
+        </div>
+        <div id="autostartError" class="alert hidden" role="alert"></div>
       </section>
 
       <section class="card">

@@ -21,6 +21,9 @@ const shortcutValue = document.getElementById("shortcutValue");
 const shortcutMeta = document.getElementById("shortcutMeta");
 const recordShortcutBtn = document.getElementById("recordShortcutBtn");
 
+const autostartToggle = document.getElementById("autostartToggle");
+const autostartError = document.getElementById("autostartError");
+
 const updateStatus = document.getElementById("updateStatus");
 const updateNotes = document.getElementById("updateNotes");
 const updateAutoNote = document.getElementById("updateAutoNote");
@@ -47,6 +50,8 @@ const HEARTBEAT_INTERVAL_MS = 30 * 60 * 1000;
 
 let savedShortcut = "PrintScreen";
 let recorder = null;
+let autostartEnabled = false;
+let autostartBusy = false;
 
 function showToast(message, kind = "") {
   toastEl.textContent = message;
@@ -216,6 +221,53 @@ function renderOfflineError(err) {
   }
 }
 
+function renderAutostartError(err) {
+  if (err) {
+    autostartError.textContent = err;
+    autostartError.classList.remove("hidden");
+  } else {
+    autostartError.textContent = "";
+    autostartError.classList.add("hidden");
+  }
+}
+
+function renderAutostart() {
+  autostartToggle.setAttribute("aria-checked", autostartEnabled ? "true" : "false");
+  autostartToggle.disabled = autostartBusy || connecting;
+}
+
+async function loadAutostart() {
+  if (!tauri) return;
+  try {
+    autostartEnabled = await tauri.core.invoke("get_autostart");
+    renderAutostartError(null);
+  } catch (err) {
+    renderAutostartError(typeof err === "string" ? err : (err && err.message) || String(err));
+  }
+  renderAutostart();
+}
+
+async function toggleAutostart() {
+  if (!tauri || autostartBusy) return;
+  const next = !autostartEnabled;
+  autostartBusy = true;
+  renderAutostartError(null);
+  renderAutostart();
+  try {
+    autostartEnabled = await tauri.core.invoke("set_autostart", { enabled: next });
+    showToast(
+      autostartEnabled ? "SSDP will start when you sign in" : "SSDP will not start automatically",
+      "ok",
+    );
+  } catch (err) {
+    renderAutostartError(typeof err === "string" ? err : (err && err.message) || String(err));
+    showToast("Could not update startup setting", "error");
+  } finally {
+    autostartBusy = false;
+    renderAutostart();
+  }
+}
+
 function renderAccountError(err) {
   if (err) {
     accountError.textContent = err;
@@ -231,6 +283,7 @@ function setConnecting(value) {
   connectBtn.disabled = value;
   connectBtn.textContent = value ? "Waiting for approval…" : "Connect with SSDP";
   syncSaveButtons();
+  renderAutostart();
 }
 
 function stopPolling() {
@@ -255,7 +308,7 @@ function applySettings(settings, { preserveShortcutPending = false } = {}) {
   recorder.setCurrent(savedShortcut, { preservePending: preserveShortcutPending });
   expirySelect.value = settings.expiry || "never";
   if (offlineDirInput) offlineDirInput.value = settings.offline_save_dir || "";
-  versionEl.textContent = `v${settings.version || "0.3.0"}`;
+  versionEl.textContent = `v${settings.version || "0.3.1"}`;
   renderShortcutError(settings.shortcut_error);
   renderOfflineError(null);
   setAuthState(!!settings.logged_in, settings.account_email || "");
@@ -269,6 +322,7 @@ async function loadSettings() {
   try {
     const settings = await tauri.core.invoke("get_settings");
     applySettings(settings);
+    await loadAutostart();
     return true;
   } catch (err) {
     renderShortcutError(String(err));
@@ -482,6 +536,7 @@ if (supportBtn) {
 }
 connectBtn.addEventListener("click", connect);
 disconnectBtn.addEventListener("click", disconnect);
+autostartToggle.addEventListener("click", () => void toggleAutostart());
 
 if (offlineDirInput) {
   offlineDirInput.addEventListener("keydown", (event) => {

@@ -20,6 +20,10 @@ use tray::{build_tray_menu, show_settings, toggle_login, APP_TRAY_ID};
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -108,6 +112,8 @@ pub fn run() {
             commands::get_settings,
             commands::save_settings,
             commands::set_shortcut_recording,
+            commands::get_autostart,
+            commands::set_autostart,
             commands::save_tokens,
             commands::copy_text,
             commands::save_offline_copy,

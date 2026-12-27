@@ -18,7 +18,9 @@ Built with **Rust + Tauri 2** and a small static HTML/CSS/JS UI in `ui/`.
 - Browser device login with short-lived access tokens (1 hour) and rotating refresh tokens (90 days). No static API token is stored.
 - Connection heartbeat every 30 minutes, updated after every capture.
 - System notification when the app starts, showing the current capture shortcut.
+- Optional **Startup** switch in Settings to launch SSDP automatically when you sign in (Linux and Windows).
 - Signed automatic updates from GitHub Releases (Settings → Updates).
+- Compact Settings window with internal scrolling so it fits smaller screens.
 - Config is stored in `~/.config/com.alokyn.shot/config.json` on Linux and `%APPDATA%\com.alokyn.shot\config.json` on Windows, with `0600` permissions on Unix.
 
 ## Project layout
@@ -176,6 +178,7 @@ https://github.com/alokyndotcom/SSDP-Desktop/releases/latest/download/latest.jso
 
 - **Image Hosting:** shortcut recorder + link expiry (`No expiry`, `1 hour`, `1 day`, `1 week`, `1 month`).
 - **Offline saving:** folder for WebP copies when offline.
+- **Startup:** toggle to launch SSDP in the tray when you sign in to your computer.
 - **SSDP account:** Connect with SSDP / Disconnect and connection status.
 - **Updates:** current version, Check, Download & install, Restart to update.
 - Closing the window hides it to the tray; **Exit** quits.

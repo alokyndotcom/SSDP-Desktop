@@ -25,8 +25,14 @@ async fn fetch_update(app: &AppHandle) -> Result<Option<Update>, String> {
         .updater_builder()
         .timeout(Duration::from_secs(20))
         .build()
-        .map_err(|err| err.to_string())?;
-    updater.check().await.map_err(|err| err.to_string())
+        .map_err(|err| {
+            eprintln!("[ssdp] updater build failed: {err}");
+            err.to_string()
+        })?;
+    updater.check().await.map_err(|err| {
+        eprintln!("[ssdp] update check failed: {err}");
+        err.to_string()
+    })
 }
 
 #[tauri::command]

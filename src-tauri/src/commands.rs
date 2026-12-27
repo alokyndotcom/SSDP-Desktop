@@ -3,6 +3,7 @@ use std::process::Command;
 
 use base64::Engine;
 use tauri::{AppHandle, Emitter, State};
+use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_global_shortcut::GlobalShortcutExt;
 
 use crate::clipboard;
@@ -119,6 +120,22 @@ pub fn set_shortcut_recording(
             Err(msg)
         }
     }
+}
+
+#[tauri::command]
+pub fn get_autostart(app: AppHandle) -> Result<bool, String> {
+    app.autolaunch().is_enabled().map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+pub fn set_autostart(app: AppHandle, enabled: bool) -> Result<bool, String> {
+    let manager = app.autolaunch();
+    if enabled {
+        manager.enable().map_err(|err| err.to_string())?;
+    } else {
+        manager.disable().map_err(|err| err.to_string())?;
+    }
+    manager.is_enabled().map_err(|err| err.to_string())
 }
 
 #[tauri::command]

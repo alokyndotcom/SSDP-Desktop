@@ -1,6 +1,6 @@
 [package]
 name = "ssdp"
-version = "0.3.0"
+version = "0.3.1"
 description = "SSDP Desktop - screenshot to link, from your tray"
 authors = ["Alokyn"]
 edition = "2021"
@@ -15,6 +15,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-autostart = "2"
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-notification = "2"
 tauri-plugin-updater = "2"
