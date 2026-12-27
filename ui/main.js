@@ -15,6 +15,7 @@ const saveOfflineBtn = document.getElementById("saveOfflineBtn");
 const offlineError = document.getElementById("offlineError");
 const supportBtn = document.getElementById("supportBtn");
 const toastEl = document.getElementById("toast");
+const contentEl = document.querySelector(".content");
 
 const shortcutDisplay = document.getElementById("shortcutDisplay");
 const shortcutValue = document.getElementById("shortcutValue");
@@ -52,6 +53,65 @@ let savedShortcut = "PrintScreen";
 let recorder = null;
 let autostartEnabled = false;
 let autostartBusy = false;
+
+let smoothTarget = null;
+let smoothRaf = 0;
+let smoothWheelBound = false;
+
+function enableSmoothWheelScroll() {
+  if (!contentEl || smoothWheelBound) return;
+  if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  smoothWheelBound = true;
+
+  const stop = () => {
+    if (smoothRaf) {
+      cancelAnimationFrame(smoothRaf);
+      smoothRaf = 0;
+    }
+    smoothTarget = null;
+  };
+
+  const step = () => {
+    if (!contentEl || smoothTarget === null) {
+      smoothRaf = 0;
+      return;
+    }
+    const current = contentEl.scrollTop;
+    const max = Math.max(0, contentEl.scrollHeight - contentEl.clientHeight);
+    const clampedTarget = Math.max(0, Math.min(max, smoothTarget));
+    const diff = clampedTarget - current;
+    if (Math.abs(diff) < 0.5) {
+      contentEl.scrollTop = clampedTarget;
+      smoothRaf = 0;
+      smoothTarget = null;
+      return;
+    }
+    contentEl.scrollTop = current + diff * 0.26;
+    smoothRaf = requestAnimationFrame(step);
+  };
+
+  contentEl.addEventListener(
+    "wheel",
+    (event) => {
+      if (event.ctrlKey || !event.deltaY) return;
+      const max = contentEl.scrollHeight - contentEl.clientHeight;
+      if (max <= 0) return;
+      let delta = event.deltaY;
+      if (event.deltaMode === 1) delta *= 16;
+      else if (event.deltaMode === 2) delta *= contentEl.clientHeight;
+      if (!delta) return;
+      event.preventDefault();
+      const base = smoothTarget === null ? contentEl.scrollTop : smoothTarget;
+      smoothTarget = Math.max(0, Math.min(max, base + delta));
+      if (!smoothRaf) smoothRaf = requestAnimationFrame(step);
+    },
+    { passive: false },
+  );
+
+  contentEl.addEventListener("pointerdown", stop);
+  contentEl.addEventListener("touchstart", stop, { passive: true });
+  window.addEventListener("keydown", stop);
+}
 
 function showToast(message, kind = "") {
   toastEl.textContent = message;
@@ -308,7 +368,7 @@ function applySettings(settings, { preserveShortcutPending = false } = {}) {
   recorder.setCurrent(savedShortcut, { preservePending: preserveShortcutPending });
   expirySelect.value = settings.expiry || "never";
   if (offlineDirInput) offlineDirInput.value = settings.offline_save_dir || "";
-  versionEl.textContent = `v${settings.version || "0.3.2"}`;
+  versionEl.textContent = `v${settings.version || "0.3.3"}`;
   renderShortcutError(settings.shortcut_error);
   renderOfflineError(null);
   setAuthState(!!settings.logged_in, settings.account_email || "");
@@ -482,6 +542,8 @@ async function disconnect() {
   disconnectBtn.disabled = false;
   showToast("Disconnected");
 }
+
+enableSmoothWheelScroll();
 
 recorder = window.SSDPShortcutRecorder.create({
   tauri,

@@ -105,7 +105,7 @@ tauri build --bundles appimage,deb
 On Linux Mint / Ubuntu / Debian, install the `.deb` to get the app in the menu/search bar automatically:
 
 ```bash
-sudo apt install ./SSDP_0.3.2_amd64.deb
+sudo apt install ./SSDP_*.deb
 ```
 
 The `.deb` installs `/usr/bin/ssdp`, icons, and `SSDP.desktop`, so searching **SSDP** in the menu finds and launches it. The AppImage stays portable and supports in-app updates; `.deb` versions are updated by installing the new `.deb`.
