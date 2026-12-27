@@ -20,7 +20,7 @@ Built with **Rust + Tauri 2** and a small static HTML/CSS/JS UI in `ui/`.
 - Connection heartbeat every 30 minutes, updated after every capture.
 - System notification when the app starts, showing the current capture shortcut.
 - Optional **Startup** switch in Settings to launch SSDP automatically when you sign in (Linux and Windows).
-- Signed automatic updates from GitHub Releases (Settings → Updates, or tray → **Check for Updates…**); the app restarts automatically after installing an update.
+- Signed automatic updates (Settings → Updates, or tray → **Check for Updates…**); the app restarts automatically after installing an update.
 - Linux AppImage self-integrates on first launch: adds **SSDP** to the applications menu/search bar, enables startup at sign-in, and refreshes the launcher after every update/launch. On Windows the NSIS installer adds menu entries and the first launch enables startup.
 - Compact Settings window with internal scrolling and smooth wheel scrolling so it fits smaller screens.
 - Config is stored in `~/.config/com.alokyn.shot/config.json` on Linux and `%APPDATA%\com.alokyn.shot\config.json` on Windows, with `0600` permissions on Unix.

@@ -41,6 +41,14 @@ pub fn register(app: &AppHandle, shortcut: &str) -> Result<(), String> {
     }
 
     PRINTSCREEN_MODE.store(false, Ordering::Relaxed);
+
+    #[cfg(target_os = "linux")]
+    let released = if printscreen {
+        release_desktop_printscreen()
+    } else {
+        Vec::new()
+    };
+
     let _ = app.global_shortcut().unregister_all();
     match app.global_shortcut().register(shortcut) {
         Ok(()) => {
@@ -54,16 +62,11 @@ pub fn register(app: &AppHandle, shortcut: &str) -> Result<(), String> {
         }
         Err(first_err) => {
             #[cfg(target_os = "linux")]
-            if printscreen {
-                let released = release_desktop_printscreen();
-                if !released.is_empty() {
-                    let _ = app.global_shortcut().unregister_all();
-                    if app.global_shortcut().register(shortcut).is_ok() {
-                        return Ok(());
-                    }
-                    restore_desktop_printscreen(&released);
-                }
+            if !released.is_empty() {
+                restore_desktop_printscreen(&released);
             }
+            #[cfg(not(target_os = "linux"))]
+            let _ = printscreen;
             Err(format!("Could not register '{shortcut}': {first_err}"))
         }
     }
@@ -131,9 +134,11 @@ fn restore_desktop_printscreen(released: &[(String, String, String)]) {
 
 #[cfg(target_os = "windows")]
 mod win_hook {
+    use std::mem::zeroed;
     use std::ptr;
     use std::sync::atomic::{AtomicU64, Ordering};
-    use std::time::{SystemTime, UNIX_EPOCH};
+    use std::sync::mpsc;
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
     use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -141,8 +146,9 @@ mod win_hook {
         GetAsyncKeyState, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_SNAPSHOT,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, SetWindowsHookExW, KBDLLHOOKSTRUCT, WH_KEYBOARD_LL, WM_KEYDOWN,
-        WM_SYSKEYDOWN,
+        CallNextHookEx, DispatchMessageW, GetMessageW, SetWindowsHookExW, TranslateMessage,
+        UnhookWindowsHookEx, KBDLLHOOKSTRUCT, MSG, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP,
+        WM_SYSKEYDOWN, WM_SYSKEYUP,
     };
 
     use super::{APP_HANDLE, PRINTSCREEN_MODE, PRINTSCREEN_PASSTHROUGH};
@@ -153,37 +159,47 @@ mod win_hook {
         unsafe { GetAsyncKeyState(vk) < 0 }
     }
 
+    fn is_plain_printscreen(info: &KBDLLHOOKSTRUCT) -> bool {
+        if info.vkCode != VK_SNAPSHOT as u32 {
+            return false;
+        }
+        !(key_down(VK_CONTROL as i32)
+            || key_down(VK_MENU as i32)
+            || key_down(VK_SHIFT as i32)
+            || key_down(VK_LWIN as i32)
+            || key_down(VK_RWIN as i32))
+    }
+
     unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
         if code >= 0
             && PRINTSCREEN_MODE.load(Ordering::Relaxed)
             && !PRINTSCREEN_PASSTHROUGH.load(Ordering::Relaxed)
         {
             let message = wparam as u32;
-            if message == WM_KEYDOWN || message == WM_SYSKEYDOWN {
-                let info = *(lparam as *const KBDLLHOOKSTRUCT);
-                if info.vkCode == VK_SNAPSHOT as u32 {
-                    let modified = key_down(VK_CONTROL as i32)
-                        || key_down(VK_MENU as i32)
-                        || key_down(VK_SHIFT as i32)
-                        || key_down(VK_LWIN as i32)
-                        || key_down(VK_RWIN as i32);
-                    if !modified {
-                        let now = SystemTime::now()
-                            .duration_since(UNIX_EPOCH)
-                            .map(|d| d.as_millis() as u64)
-                            .unwrap_or(0);
-                        let last = LAST_TRIGGER.load(Ordering::Relaxed);
-                        if now.saturating_sub(last) >= 350 {
-                            LAST_TRIGGER.store(now, Ordering::Relaxed);
-                            if let Some(app) = APP_HANDLE.get() {
-                                let app = app.clone();
-                                std::thread::spawn(move || {
-                                    crate::capture::begin_region_selection(&app);
-                                });
-                            }
+            let info = *(lparam as *const KBDLLHOOKSTRUCT);
+            if is_plain_printscreen(&info) {
+                if message == WM_KEYDOWN || message == WM_SYSKEYDOWN {
+                    let now = SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .map(|d| d.as_millis() as u64)
+                        .unwrap_or(0);
+                    let last = LAST_TRIGGER.load(Ordering::Relaxed);
+                    if now.saturating_sub(last) >= 350 {
+                        LAST_TRIGGER.store(now, Ordering::Relaxed);
+                        if let Some(app) = APP_HANDLE.get() {
+                            let app = app.clone();
+                            std::thread::spawn(move || {
+                                crate::capture::begin_region_selection(&app);
+                            });
                         }
-                        return 1;
                     }
+                }
+                if message == WM_KEYDOWN
+                    || message == WM_KEYUP
+                    || message == WM_SYSKEYDOWN
+                    || message == WM_SYSKEYUP
+                {
+                    return 1;
                 }
             }
         }
@@ -191,14 +207,28 @@ mod win_hook {
     }
 
     pub fn install() -> bool {
-        let hook = unsafe {
-            SetWindowsHookExW(
+        let (tx, rx) = mpsc::sync_channel::<bool>(1);
+        std::thread::spawn(move || unsafe {
+            let hook = SetWindowsHookExW(
                 WH_KEYBOARD_LL,
                 Some(hook_proc),
                 GetModuleHandleW(ptr::null()),
                 0,
-            )
-        };
-        !hook.is_null()
+            );
+            if hook.is_null() {
+                let _ = tx.send(false);
+                return;
+            }
+            let _ = tx.send(true);
+            let mut msg: MSG = zeroed();
+            while GetMessageW(&mut msg, ptr::null_mut(), 0, 0) > 0 {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            if !hook.is_null() {
+                UnhookWindowsHookEx(hook);
+            }
+        });
+        rx.recv_timeout(Duration::from_secs(3)).unwrap_or(false)
     }
 }

@@ -60,7 +60,7 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: "SSDP v__VERSION__"
-          releaseBody: "See the assets below for Linux AppImage and Windows installer builds. Existing installs update automatically."
+          releaseBody: ""
           releaseDraft: false
           prerelease: false
           updaterJsonPreferNsis: true
