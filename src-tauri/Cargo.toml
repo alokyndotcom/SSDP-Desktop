@@ -1,0 +1,35 @@
+[package]
+name = "ssdp"
+version = "0.3.0"
+description = "SSDP Desktop - screenshot to link, from your tray"
+authors = ["Alokyn"]
+edition = "2021"
+rust-version = "1.94"
+
+[lib]
+name = "ssdp_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-updater = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"
+arboard = "3"
+xcap = "0.10"
+base64 = "0.22"
+jpeg-encoder = { version = "0.7", features = ["simd"] }
+image-webp = "0.2"
+
+[profile.release]
+panic = "abort"
+codegen-units = 4
+lto = "thin"
+opt-level = 2
+strip = true

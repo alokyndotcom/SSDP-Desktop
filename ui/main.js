@@ -1,0 +1,570 @@
+const tauri = window.__TAURI__;
+
+const saveBtn = document.getElementById("saveBtn");
+const shortcutError = document.getElementById("shortcutError");
+const versionEl = document.getElementById("version");
+const authStateEl = document.getElementById("authState");
+const accountSubEl = document.getElementById("accountSub");
+const heartbeatMetaEl = document.getElementById("heartbeatMeta");
+const expirySelect = document.getElementById("expiry");
+const accountError = document.getElementById("accountError");
+const connectBtn = document.getElementById("connectBtn");
+const disconnectBtn = document.getElementById("disconnectBtn");
+const offlineDirInput = document.getElementById("offlineDir");
+const saveOfflineBtn = document.getElementById("saveOfflineBtn");
+const offlineError = document.getElementById("offlineError");
+const supportBtn = document.getElementById("supportBtn");
+const toastEl = document.getElementById("toast");
+
+const shortcutDisplay = document.getElementById("shortcutDisplay");
+const shortcutValue = document.getElementById("shortcutValue");
+const shortcutMeta = document.getElementById("shortcutMeta");
+const recordShortcutBtn = document.getElementById("recordShortcutBtn");
+
+const updateStatus = document.getElementById("updateStatus");
+const updateNotes = document.getElementById("updateNotes");
+const updateAutoNote = document.getElementById("updateAutoNote");
+const checkUpdatesBtn = document.getElementById("checkUpdatesBtn");
+const installUpdateBtn = document.getElementById("installUpdateBtn");
+const restartAppBtn = document.getElementById("restartAppBtn");
+const updateProgress = document.getElementById("updateProgress");
+const updateProgressBar = document.getElementById("updateProgressBar");
+
+let toastTimer = null;
+let pollTimer = null;
+let connecting = false;
+let disconnecting = false;
+let pollFailures = 0;
+
+let loggedIn = false;
+let accountEmail = "";
+let connection = "offline";
+let lastHeartbeatAt = null;
+let heartbeatTimer = null;
+let heartbeatInFlight = false;
+let heartbeatGeneration = 0;
+const HEARTBEAT_INTERVAL_MS = 30 * 60 * 1000;
+
+let savedShortcut = "PrintScreen";
+let recorder = null;
+
+function showToast(message, kind = "") {
+  toastEl.textContent = message;
+  toastEl.className = `toast show ${kind}`.trim();
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toastEl.className = "toast";
+  }, 3000);
+}
+
+function clockLabel(date) {
+  return date.toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+}
+
+function syncSaveButtons() {
+  const busy = Boolean(recorder && (recorder.isRecording() || recorder.isBusy()));
+  saveBtn.disabled = connecting || busy;
+  if (saveOfflineBtn) saveOfflineBtn.disabled = connecting;
+}
+
+function renderAccount() {
+  authStateEl.classList.remove("status-on", "status-off");
+  if (!loggedIn) {
+    authStateEl.textContent = "Logged out";
+    authStateEl.classList.add("status-off");
+    accountSubEl.textContent = "Sign in with your browser to connect this app.";
+    heartbeatMetaEl.textContent = "Offline saving - connect to upload automatically.";
+  } else if (connection === "online") {
+    authStateEl.textContent = "Connected";
+    authStateEl.classList.add("status-on");
+    accountSubEl.textContent = `${accountEmail} - Online saving`;
+    heartbeatMetaEl.textContent = lastHeartbeatAt
+      ? `Heartbeat OK at ${clockLabel(lastHeartbeatAt)}`
+      : "Online saving";
+  } else if (connection === "offline") {
+    authStateEl.textContent = "Offline";
+    authStateEl.classList.add("status-off");
+    accountSubEl.textContent = `${accountEmail} - Offline saving`;
+    heartbeatMetaEl.textContent = lastHeartbeatAt
+      ? `Cannot reach ssdp.cc - last check ${clockLabel(lastHeartbeatAt)}`
+      : "Cannot reach ssdp.cc - retrying...";
+  } else {
+    authStateEl.textContent = "Checking...";
+    authStateEl.classList.add("status-off");
+    accountSubEl.textContent = accountEmail || "Connected";
+    heartbeatMetaEl.textContent = "Checking connection...";
+  }
+  connectBtn.classList.toggle("hidden", loggedIn);
+  disconnectBtn.classList.toggle("hidden", !loggedIn);
+  if (loggedIn) {
+    stopConnecting();
+  }
+}
+
+function stopHeartbeat() {
+  heartbeatGeneration += 1;
+  heartbeatInFlight = false;
+  if (heartbeatTimer) {
+    clearTimeout(heartbeatTimer);
+    heartbeatTimer = null;
+  }
+}
+
+function scheduleHeartbeat(delay) {
+  if (!tauri || !loggedIn) return;
+  if (heartbeatTimer) clearTimeout(heartbeatTimer);
+  heartbeatTimer = setTimeout(() => {
+    heartbeatTimer = null;
+    void runHeartbeat();
+  }, delay);
+}
+
+async function runHeartbeat() {
+  if (!tauri || !loggedIn) return;
+  const generation = ++heartbeatGeneration;
+  heartbeatInFlight = true;
+  try {
+    await ssdpHeartbeat();
+    if (generation !== heartbeatGeneration || !loggedIn) return;
+    connection = "online";
+    lastHeartbeatAt = new Date();
+    renderAccount();
+    scheduleHeartbeat(HEARTBEAT_INTERVAL_MS);
+  } catch (err) {
+    if (generation !== heartbeatGeneration || !loggedIn) return;
+    if (err && err.code === "auth") {
+      const settings = await tauri.core.invoke("get_settings").catch(() => null);
+      if (generation !== heartbeatGeneration) return;
+      if (!settings || !settings.logged_in) {
+        stopHeartbeat();
+        setAuthState(false);
+        showToast("Session expired - disconnected", "error");
+        return;
+      }
+    }
+    connection = "offline";
+    lastHeartbeatAt = new Date();
+    renderAccount();
+    scheduleHeartbeat(HEARTBEAT_INTERVAL_MS);
+  } finally {
+    if (generation === heartbeatGeneration) heartbeatInFlight = false;
+  }
+}
+
+function startHeartbeat() {
+  if (!tauri || !loggedIn) return;
+  stopHeartbeat();
+  connection = "checking";
+  lastHeartbeatAt = null;
+  renderAccount();
+  void runHeartbeat();
+}
+
+function markConnection(online) {
+  if (!tauri || !loggedIn) return;
+  stopHeartbeat();
+  connection = online ? "online" : "offline";
+  lastHeartbeatAt = new Date();
+  renderAccount();
+  scheduleHeartbeat(HEARTBEAT_INTERVAL_MS);
+}
+
+function setAuthState(nextLoggedIn, email = "") {
+  const nextEmail = nextLoggedIn ? email || accountEmail || "" : "";
+  const identityChanged = nextLoggedIn !== loggedIn || (nextLoggedIn && nextEmail !== accountEmail);
+  loggedIn = !!nextLoggedIn;
+  accountEmail = nextEmail;
+
+  if (!loggedIn) {
+    connection = "offline";
+    lastHeartbeatAt = null;
+    stopHeartbeat();
+    renderAccount();
+    return;
+  }
+
+  if (identityChanged) {
+    startHeartbeat();
+  } else {
+    renderAccount();
+    if (!heartbeatTimer && !heartbeatInFlight) startHeartbeat();
+  }
+}
+
+function renderShortcutError(err) {
+  if (err) {
+    shortcutError.textContent = err;
+    shortcutError.classList.remove("hidden");
+  } else {
+    shortcutError.textContent = "";
+    shortcutError.classList.add("hidden");
+  }
+}
+
+function renderOfflineError(err) {
+  if (err) {
+    offlineError.textContent = err;
+    offlineError.classList.remove("hidden");
+  } else {
+    offlineError.textContent = "";
+    offlineError.classList.add("hidden");
+  }
+}
+
+function renderAccountError(err) {
+  if (err) {
+    accountError.textContent = err;
+    accountError.classList.remove("hidden");
+  } else {
+    accountError.textContent = "";
+    accountError.classList.add("hidden");
+  }
+}
+
+function setConnecting(value) {
+  connecting = value;
+  connectBtn.disabled = value;
+  connectBtn.textContent = value ? "Waiting for approval…" : "Connect with SSDP";
+  syncSaveButtons();
+}
+
+function stopPolling() {
+  if (pollTimer) {
+    clearTimeout(pollTimer);
+    pollTimer = null;
+  }
+}
+
+function stopConnecting(message) {
+  stopPolling();
+  pollFailures = 0;
+  if (connecting) setConnecting(false);
+  if (message) {
+    renderAccountError(message);
+    showToast(message, "error");
+  }
+}
+
+function applySettings(settings, { preserveShortcutPending = false } = {}) {
+  savedShortcut = settings.shortcut || "PrintScreen";
+  recorder.setCurrent(savedShortcut, { preservePending: preserveShortcutPending });
+  expirySelect.value = settings.expiry || "never";
+  if (offlineDirInput) offlineDirInput.value = settings.offline_save_dir || "";
+  versionEl.textContent = `v${settings.version || "0.3.0"}`;
+  renderShortcutError(settings.shortcut_error);
+  renderOfflineError(null);
+  setAuthState(!!settings.logged_in, settings.account_email || "");
+}
+
+async function loadSettings() {
+  if (!tauri) {
+    renderShortcutError("Tauri bridge not available - open this window through the app.");
+    return false;
+  }
+  try {
+    const settings = await tauri.core.invoke("get_settings");
+    applySettings(settings);
+    return true;
+  } catch (err) {
+    renderShortcutError(String(err));
+    return false;
+  }
+}
+
+async function savePreferences(options = {}) {
+  if (!tauri) return;
+  if (recorder.isRecording() || recorder.isBusy()) return;
+  renderShortcutError(null);
+  renderOfflineError(null);
+
+  const usePendingShortcut = options.usePendingShortcut !== false;
+  const shortcut = usePendingShortcut ? recorder.shortcutToSave() : savedShortcut;
+  const offline_save_dir = offlineDirInput ? offlineDirInput.value.trim() : "";
+  const buttons = [saveBtn, saveOfflineBtn].filter(Boolean);
+  const wasDisabled = buttons.map((button) => button.disabled);
+  buttons.forEach((button) => {
+    button.disabled = true;
+  });
+
+  try {
+    const settings = await tauri.core.invoke("save_settings", {
+      shortcut,
+      expiry: expirySelect.value,
+      offlineSaveDir: offline_save_dir,
+    });
+    applySettings(settings, {
+      preserveShortcutPending: options.preserveShortcutPending === true && recorder.hasPending(),
+    });
+    if (!options.silent) showToast(options.successToast || "Settings saved", "ok");
+  } catch (err) {
+    const message = typeof err === "string" ? err : (err && err.message) || String(err);
+    if (/offline|folder/i.test(message)) {
+      renderOfflineError(message);
+    } else {
+      renderShortcutError(message);
+    }
+    showToast("Settings not saved", "error");
+  } finally {
+    buttons.forEach((button, index) => {
+      button.disabled = wasDisabled[index];
+    });
+    syncSaveButtons();
+  }
+}
+
+async function connect() {
+  if (!tauri || connecting) return;
+  stopPolling();
+  renderAccountError(null);
+  setConnecting(true);
+
+  try {
+    let response;
+    try {
+      response = await fetch(`${SSDP_API}/api/auth/device/start`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          client_name: "SSDP",
+          client_version: versionEl.textContent.replace(/^v/, ""),
+        }),
+      });
+    } catch {
+      throw new Error("Could not reach ssdp.cc. Check your connection.");
+    }
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data || !data.device_code) {
+      throw new Error((data && data.error) || `Could not start login (${response.status})`);
+    }
+
+    accountSubEl.textContent = `Waiting for approval - code ${data.user_code}`;
+    try {
+      await tauri.core.invoke("open_url", { url: data.verification_uri });
+    } catch (err) {
+      throw new Error((err && err.message) || "Could not open browser");
+    }
+
+    const interval = Math.max(5000, (data.interval || 5) * 1000);
+    const deadline = Date.now() + (data.expires_in || 600) * 1000;
+    pollFailures = 0;
+
+    const poll = async () => {
+      if (!connecting) return;
+      if (Date.now() > deadline) {
+        stopConnecting("Connection request expired. Try again.");
+        return;
+      }
+      try {
+        const r = await fetch(`${SSDP_API}/api/auth/device/poll`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ device_code: data.device_code }),
+        });
+        const d = await r.json().catch(() => null);
+        if (r.status === 429) {
+          pollTimer = setTimeout(poll, interval * 2);
+          return;
+        }
+        if (!r.ok) throw new Error((d && d.error) || `Request failed (${r.status})`);
+        pollFailures = 0;
+
+        if (d.status === "approved") {
+          stopPolling();
+          const next = await ssdpSaveTokensFromResponse(d);
+          applySettings(next);
+          renderAccountError(null);
+          setConnecting(false);
+          showToast("Connected to SSDP", "ok");
+          return;
+        }
+        if (d.status === "denied") {
+          stopConnecting("Connection request was denied.");
+          return;
+        }
+        if (d.status === "expired") {
+          stopConnecting("Connection request expired. Try again.");
+          return;
+        }
+        pollTimer = setTimeout(poll, interval);
+      } catch (err) {
+        pollFailures += 1;
+        if (pollFailures >= 3) {
+          stopConnecting((err && err.message) || "Connection failed.");
+          return;
+        }
+        pollTimer = setTimeout(poll, interval);
+      }
+    };
+    pollTimer = setTimeout(poll, interval);
+  } catch (err) {
+    stopConnecting((err && err.message) || String(err));
+  }
+}
+
+async function disconnect() {
+  if (!tauri || disconnecting) return;
+  disconnecting = true;
+  disconnectBtn.disabled = true;
+  stopConnecting();
+  renderAccountError(null);
+  try {
+    await ssdpLogout();
+  } catch {
+    // local tokens are cleared in ssdpLogout
+  }
+  const settings = await tauri.core.invoke("get_settings").catch(() => null);
+  if (settings) {
+    applySettings(settings);
+  } else {
+    setAuthState(false);
+  }
+  setAuthState(false);
+  disconnecting = false;
+  disconnectBtn.disabled = false;
+  showToast("Disconnected");
+}
+
+recorder = window.SSDPShortcutRecorder.create({
+  tauri,
+  elements: {
+    display: shortcutDisplay,
+    value: shortcutValue,
+    meta: shortcutMeta,
+    recordBtn: recordShortcutBtn,
+  },
+  onError: (message) => renderShortcutError(message),
+  onStateChange: () => {
+    if (recorder) syncSaveButtons();
+  },
+});
+
+const updater = window.SSDPUpdater.create({
+  tauri,
+  elements: {
+    status: updateStatus,
+    notes: updateNotes,
+    autoNote: updateAutoNote,
+    checkBtn: checkUpdatesBtn,
+    installBtn: installUpdateBtn,
+    restartBtn: restartAppBtn,
+    progress: updateProgress,
+    progressBar: updateProgressBar,
+  },
+});
+
+saveBtn.addEventListener("click", () => savePreferences());
+if (saveOfflineBtn) {
+  saveOfflineBtn.addEventListener("click", () =>
+    savePreferences({
+      usePendingShortcut: false,
+      preserveShortcutPending: true,
+      successToast: "Offline folder saved",
+    }),
+  );
+}
+if (supportBtn) {
+  supportBtn.addEventListener("click", async () => {
+    if (!tauri) {
+      showToast("Support is unavailable in preview mode", "error");
+      return;
+    }
+    try {
+      await tauri.core.invoke("open_url", { url: "https://docs.ssdp.cc/faq" });
+    } catch (err) {
+      showToast((err && err.message) || "Could not open support page", "error");
+    }
+  });
+}
+connectBtn.addEventListener("click", connect);
+disconnectBtn.addEventListener("click", disconnect);
+
+if (offlineDirInput) {
+  offlineDirInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      void savePreferences({
+        usePendingShortcut: false,
+        preserveShortcutPending: true,
+      });
+    }
+  });
+}
+
+expirySelect.addEventListener("change", () => {
+  void savePreferences({
+    silent: true,
+    usePendingShortcut: false,
+    preserveShortcutPending: true,
+  }).then(() => showToast("Image expiry saved", "ok"));
+});
+
+async function wireEvents() {
+  if (!tauri) return;
+  const { listen } = tauri.event;
+
+  await listen("focus-connect", () => {
+    if (!connecting) connectBtn.focus();
+  });
+
+  await listen("screenshot-copied", () => {
+    if (!loggedIn) showToast("Screenshot copied to clipboard", "ok");
+  });
+
+  await listen("screenshot-saved-offline", (event) => {
+    markConnection(false);
+    const path = event.payload ? String(event.payload) : "";
+    showToast(path ? `Saved offline: ${path}` : "Saved offline", "ok");
+  });
+
+  await listen("screenshot-offline-error", (event) => {
+    const message = event.payload ? String(event.payload) : "Could not save offline copy";
+    showToast(`Offline save failed: ${message}`, "error");
+  });
+
+  await listen("screenshot-uploaded", (event) => {
+    markConnection(true);
+    const url = event.payload && event.payload.url ? event.payload.url : "";
+    showToast(url ? `Link copied: ${url}` : "Link copied to clipboard", "ok");
+  });
+
+  await listen("screenshot-upload-error", (event) => {
+    markConnection(false);
+    const message = event.payload ? String(event.payload) : "Upload failed";
+    showToast(`Upload failed: ${message}`, "error");
+  });
+
+  await listen("screenshot-error", (event) => {
+    showToast(`Screenshot failed: ${event.payload}`, "error");
+  });
+
+  await listen("auth-changed", async (event) => {
+    if (!event.payload) {
+      stopPolling();
+      stopHeartbeat();
+      setConnecting(false);
+      setAuthState(false);
+      showToast("Disconnected");
+    } else {
+      const settings = await tauri.core.invoke("get_settings").catch(() => null);
+      if (settings) applySettings(settings);
+    }
+  });
+
+  await listen("update-progress", (event) => {
+    updater.handleProgress(event.payload);
+  });
+}
+
+loadSettings().then((ok) => {
+  if (ok && tauri) {
+    window.setTimeout(() => {
+      void updater.check({ auto: true });
+    }, 800);
+  }
+});
+wireEvents();

@@ -1,0 +1,124 @@
+mod capture;
+mod clipboard;
+mod commands;
+mod config;
+mod state;
+mod tray;
+mod updater;
+
+use std::sync::Mutex;
+
+use tauri::tray::TrayIconBuilder;
+use tauri::{Manager, WindowEvent};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+use tauri_plugin_notification::NotificationExt;
+
+use config::{load_config, save_config};
+use state::AppState;
+use tray::{build_tray_menu, show_settings, toggle_login, APP_TRAY_ID};
+
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _shortcut, event| {
+                    if event.state() == ShortcutState::Pressed {
+                        capture::begin_region_selection(app);
+                    }
+                })
+                .build(),
+        )
+        .setup(|app| {
+            let config_path = app.path().app_config_dir()?.join("config.json");
+            let mut cfg = load_config(&config_path);
+            cfg.logged_in = !cfg.refresh_token.trim().is_empty();
+            if !config_path.exists() {
+                let _ = save_config(&config_path, &cfg);
+            }
+
+            let mut shortcut_error: Option<String> = None;
+            if let Err(err) = app.global_shortcut().register(cfg.shortcut.as_str()) {
+                let msg = format!("Could not register '{}': {err}", cfg.shortcut);
+                eprintln!("[ssdp] {msg}");
+                shortcut_error = Some(msg);
+            }
+
+            let menu = build_tray_menu(app.handle(), cfg.logged_in)?;
+            let icon = app
+                .default_window_icon()
+                .cloned()
+                .ok_or_else(|| "Missing default window icon".to_string())?;
+
+            TrayIconBuilder::with_id(APP_TRAY_ID)
+                .icon(icon)
+                .tooltip("SSDP")
+                .menu(&menu)
+                .show_menu_on_left_click(true)
+                .on_menu_event(|app, event| match event.id().as_ref() {
+                    "login" => toggle_login(app),
+                    "settings" => show_settings(app),
+                    "exit" => app.exit(0),
+                    _ => {}
+                })
+                .build(app)?;
+
+            let clipboard_tx = clipboard::spawn_clipboard_worker();
+
+            app.manage(AppState {
+                config: Mutex::new(cfg),
+                shortcut_error: Mutex::new(shortcut_error),
+                config_path,
+                capture: Mutex::new(None),
+                clipboard_tx: Mutex::new(clipboard_tx),
+            });
+
+            if let Some(window) = app.get_webview_window("settings") {
+                let w = window.clone();
+                window.on_window_event(move |event| {
+                    if let WindowEvent::CloseRequested { api, .. } = event {
+                        api.prevent_close();
+                        let _ = w.hide();
+                    }
+                });
+            }
+
+            capture::prewarm_overlay(app.handle());
+
+            let shortcut_hint = app
+                .state::<AppState>()
+                .config
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .shortcut
+                .clone();
+            let _ = app
+                .notification()
+                .builder()
+                .title("SSDP is running")
+                .body(format!(
+                    "Press {shortcut_hint} to capture and share. Open Settings from your tray."
+                ))
+                .show();
+
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::get_settings,
+            commands::save_settings,
+            commands::set_shortcut_recording,
+            commands::save_tokens,
+            commands::copy_text,
+            commands::save_offline_copy,
+            commands::open_url,
+            capture::get_overlay_snapshot,
+            capture::complete_selection,
+            capture::cancel_selection,
+            updater::check_for_update,
+            updater::install_update,
+            updater::restart_app,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running SSDP");
+}

@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SSDP - Select region</title>
+  <style>
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0e0e0e;
+      cursor: default;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #shot {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      object-fit: fill;
+      display: block;
+      pointer-events: none;
+      user-select: none;
+      -webkit-user-drag: none;
+    }
+
+    .shade {
+      position: fixed;
+      background: rgba(5, 5, 6, 0.55);
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    #shadeTop { left: 0; top: 0; width: 100vw; height: 100vh; }
+
+    #sel {
+      position: fixed;
+      display: none;
+      z-index: 3;
+      pointer-events: none;
+      border: 1px solid #ffffff;
+      border-radius: 2px;
+      box-shadow: 0 0 0 1px rgba(14, 14, 14, 0.85);
+    }
+
+    #sizeTag {
+      position: fixed;
+      display: none;
+      z-index: 4;
+      pointer-events: none;
+      padding: 4px 8px;
+      border-radius: 4px;
+      border: 1px solid #2b2a2a;
+      background: rgba(14, 14, 14, 0.94);
+      color: #f4f0ef;
+      font: 500 12px/1 "Geist Mono", ui-monospace, Menlo, Consolas, monospace;
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+    }
+
+    #hint {
+      position: fixed;
+      top: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 5;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 12px;
+      border-radius: 4px;
+      border: 1px solid #2b2a2a;
+      background: rgba(14, 14, 14, 0.94);
+      color: #f4f0ef;
+      font: 500 12px/1.2 "Geist", "Inter", ui-sans-serif, system-ui, sans-serif;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+
+    #hint .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #f4f0ef;
+    }
+
+    #hint kbd {
+      font: 500 11px/1 "Geist Mono", ui-monospace, monospace;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid #2b2a2a;
+      padding: 3px 6px;
+      border-radius: 4px;
+    }
+
+    #hint.hidden { opacity: 0; }
+  </style>
+</head>
+<body>
+  <img id="shot" alt="" draggable="false" />
+  <div id="shadeTop" class="shade"></div>
+  <div id="shadeBottom" class="shade"></div>
+  <div id="shadeLeft" class="shade"></div>
+  <div id="shadeRight" class="shade"></div>
+  <div id="sel"></div>
+  <div id="sizeTag"></div>
+  <div id="hint"><span class="dot"></span> Drag to select a region <kbd>Esc</kbd> cancel</div>
+
+  <script src="auth.js"></script>
+  <script src="overlay.js"></script>
+</body>
+</html>

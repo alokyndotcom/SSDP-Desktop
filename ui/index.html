@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SSDP - Settings</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 30 30" fill="none">
+            <path d="M6 5H24V10H11V13H24V23H6V18H19V15H6V5Z" fill="currentColor" />
+          </svg>
+        </span>
+        <span class="brand-name">SSDP</span>
+        <span class="slash" aria-hidden="true">/</span>
+        <span class="crumb">Settings</span>
+      </div>
+      <div class="topbar-actions">
+        <span id="version" class="mono-meta">v0.3.0</span>
+        <button id="supportBtn" class="btn btn-outline btn-compact" type="button">Support</button>
+      </div>
+    </header>
+
+    <main class="content">
+      <section class="card">
+        <div class="card-heading">
+          <p class="eyebrow">Image Hosting</p>
+          <p class="desc">Press this shortcut anywhere to select and capture a region.</p>
+        </div>
+        <div id="shortcutDisplay" class="shortcut-display" aria-live="polite">
+          <span id="shortcutValue" class="shortcut-value">PrintScreen</span>
+          <span id="shortcutMeta" class="shortcut-meta">Current shortcut</span>
+        </div>
+        <div class="shortcut-buttons">
+          <button id="recordShortcutBtn" class="btn btn-outline" type="button" aria-pressed="false">Record</button>
+          <button id="saveBtn" class="btn" type="button">Save</button>
+        </div>
+        <div id="shortcutError" class="alert hidden" role="alert"></div>
+        <p id="shortcutHint" class="hint">
+          Click Record, press the keys you want (for example <code>Ctrl+Shift+S</code>), then Save.
+          <code>Esc</code> cancels recording.
+        </p>
+        <div class="field">
+          <label for="expiry">Link expiry</label>
+          <select id="expiry">
+            <option value="never">No expiry</option>
+            <option value="1h">1 hour</option>
+            <option value="1d">1 day</option>
+            <option value="1w">1 week</option>
+            <option value="1m">1 month</option>
+          </select>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-heading">
+          <p class="eyebrow">Offline saving</p>
+          <p class="desc">
+            When you are not connected, captures stay in your clipboard and are saved as WebP files in this
+            folder.
+          </p>
+        </div>
+        <div class="input-row">
+          <input
+            id="offlineDir"
+            type="text"
+            spellcheck="false"
+            autocomplete="off"
+            placeholder="~/Pictures/SSDP"
+            aria-label="Offline image save folder"
+          />
+          <button id="saveOfflineBtn" class="btn" type="button">Save</button>
+        </div>
+        <div id="offlineError" class="alert hidden" role="alert"></div>
+        <p class="hint small">
+          Online saving uploads the capture and copies its link. Offline saving copies the image and writes a
+          file here.
+        </p>
+      </section>
+
+      <section class="card">
+        <div class="connection-head">
+          <div>
+            <p class="eyebrow">SSDP account</p>
+            <p id="accountSub" class="desc">Sign in with your browser to connect this app.</p>
+          </div>
+          <span id="authState" class="status status-off">Logged out</span>
+        </div>
+
+        <p id="heartbeatMeta" class="hint small">Offline saving - connect to upload automatically.</p>
+
+        <div id="accountError" class="alert hidden" role="alert"></div>
+
+        <div class="actions">
+          <button id="connectBtn" class="btn btn-wide" type="button">Connect with SSDP</button>
+          <button id="disconnectBtn" class="btn btn-outline btn-wide hidden" type="button">Disconnect</button>
+        </div>
+
+        <p class="hint small">
+          Login opens the approval page in your browser. Access tokens are short-lived and rotate automatically.
+        </p>
+      </section>
+
+      <section class="card" id="updatesCard">
+        <div class="card-heading">
+          <p class="eyebrow">Updates</p>
+          <p class="desc">Signed app updates from GitHub Releases.</p>
+        </div>
+        <div class="updates-row">
+          <p id="updateStatus" class="update-status">Checking for updates...</p>
+          <button id="checkUpdatesBtn" class="btn btn-outline btn-compact" type="button">Check</button>
+        </div>
+        <div id="updateProgress" class="update-progress hidden" role="progressbar" aria-label="Update progress">
+          <span id="updateProgressBar" class="update-progress-bar"></span>
+        </div>
+        <p id="updateNotes" class="hint small hidden"></p>
+        <p id="updateAutoNote" class="hint small update-error hidden"></p>
+        <div class="actions">
+          <button id="installUpdateBtn" class="btn btn-wide hidden" type="button">Download &amp; install</button>
+          <button id="restartAppBtn" class="btn btn-wide hidden" type="button">Restart to update</button>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span>SSDP.CC</span>
+      <span>Invite-only beta</span>
+    </footer>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="auth.js"></script>
+  <script src="shortcut-recorder.js"></script>
+  <script src="updater.js"></script>
+  <script src="main.js"></script>
+</body>
+</html>

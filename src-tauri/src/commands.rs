@@ -1,0 +1,268 @@
+use std::fs;
+use std::process::Command;
+
+use base64::Engine;
+use tauri::{AppHandle, Emitter, State};
+use tauri_plugin_global_shortcut::GlobalShortcutExt;
+
+use crate::clipboard;
+use crate::config::{
+    make_settings_payload, normalize_expiry, normalize_shortcut, resolve_offline_dir,
+    save_config, save_offline_bytes, SettingsPayload,
+};
+use crate::state::AppState;
+use crate::tray::{build_tray_menu, APP_TRAY_ID};
+
+#[tauri::command]
+pub fn get_settings(app: AppHandle, state: State<'_, AppState>) -> SettingsPayload {
+    let cfg = state
+        .config
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    let shortcut_error = state
+        .shortcut_error
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    let offline_save_dir = resolve_offline_dir(&app, &cfg.offline_save_dir)
+        .to_string_lossy()
+        .to_string();
+    make_settings_payload(&cfg, shortcut_error, offline_save_dir)
+}
+
+#[tauri::command]
+pub fn save_settings(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    shortcut: String,
+    expiry: String,
+    offline_save_dir: String,
+) -> Result<SettingsPayload, String> {
+    let new_shortcut = normalize_shortcut(&shortcut)?;
+    let new_expiry = normalize_expiry(&expiry)?;
+    let offline_dir = resolve_offline_dir(&app, &offline_save_dir);
+    fs::create_dir_all(&offline_dir)
+        .map_err(|e| format!("Could not create offline folder {}: {e}", offline_dir.display()))?;
+    let offline_dir = offline_dir.to_string_lossy().to_string();
+    let old_shortcut = state
+        .config
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .shortcut
+        .clone();
+
+    let _ = app.global_shortcut().unregister_all();
+
+    match app.global_shortcut().register(new_shortcut.as_str()) {
+        Ok(()) => {
+            let cfg = {
+                let mut guard = state.config.lock().unwrap_or_else(|e| e.into_inner());
+                guard.shortcut = new_shortcut;
+                guard.expiry = new_expiry;
+                guard.offline_save_dir = offline_dir.clone();
+                guard.clone()
+            };
+            save_config(&state.config_path, &cfg)?;
+            *state
+                .shortcut_error
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = None;
+            Ok(make_settings_payload(&cfg, None, offline_dir))
+        }
+        Err(err) => {
+            let _ = app.global_shortcut().register(old_shortcut.as_str());
+            let msg = format!("Could not register '{new_shortcut}': {err}");
+            *state
+                .shortcut_error
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = Some(msg.clone());
+            Err(msg)
+        }
+    }
+}
+
+#[tauri::command]
+pub fn set_shortcut_recording(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    recording: bool,
+) -> Result<(), String> {
+    if recording {
+        return app
+            .global_shortcut()
+            .unregister_all()
+            .map_err(|err| err.to_string());
+    }
+
+    let shortcut = state
+        .config
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .shortcut
+        .clone();
+    let _ = app.global_shortcut().unregister_all();
+    match app.global_shortcut().register(shortcut.as_str()) {
+        Ok(()) => {
+            *state
+                .shortcut_error
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = None;
+            Ok(())
+        }
+        Err(err) => {
+            let msg = format!("Could not register '{shortcut}': {err}");
+            *state
+                .shortcut_error
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = Some(msg.clone());
+            Err(msg)
+        }
+    }
+}
+
+#[tauri::command]
+pub fn save_tokens(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    access_token: String,
+    refresh_token: String,
+    access_expires_at: i64,
+    refresh_expires_at: i64,
+    email: String,
+) -> Result<SettingsPayload, String> {
+    let access = access_token.trim().to_string();
+    let refresh = refresh_token.trim().to_string();
+    let logged_in = !refresh.is_empty();
+
+    let cfg = {
+        let mut guard = state.config.lock().unwrap_or_else(|e| e.into_inner());
+        guard.access_token = access;
+        guard.refresh_token = refresh;
+        guard.access_expires_at = if logged_in {
+            access_expires_at.max(0)
+        } else {
+            0
+        };
+        guard.refresh_expires_at = if logged_in {
+            refresh_expires_at.max(0)
+        } else {
+            0
+        };
+        guard.account_email = if logged_in {
+            email.trim().to_string()
+        } else {
+            String::new()
+        };
+        guard.logged_in = logged_in;
+        guard.clone()
+    };
+
+    save_config(&state.config_path, &cfg)?;
+    if let Some(tray) = app.tray_by_id(APP_TRAY_ID) {
+        if let Ok(menu) = build_tray_menu(&app, cfg.logged_in) {
+            let _ = tray.set_menu(Some(menu));
+        }
+    }
+    let _ = app.emit("auth-changed", cfg.logged_in);
+    let shortcut_error = state
+        .shortcut_error
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    let offline_save_dir = resolve_offline_dir(&app, &cfg.offline_save_dir)
+        .to_string_lossy()
+        .to_string();
+    Ok(make_settings_payload(&cfg, shortcut_error, offline_save_dir))
+}
+
+#[tauri::command]
+pub fn copy_text(state: State<'_, AppState>, text: String) -> Result<(), String> {
+    clipboard::copy_text(&state, text)
+}
+
+#[tauri::command]
+pub fn save_offline_copy(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    webp_base64: String,
+) -> Result<String, String> {
+    const MAX_OFFLINE_BYTES: usize = 64 * 1024 * 1024;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(webp_base64.as_bytes())
+        .map_err(|e| format!("Invalid image data: {e}"))?;
+    if bytes.len() > MAX_OFFLINE_BYTES {
+        return Err("Image is too large to save offline.".to_string());
+    }
+    let configured = state
+        .config
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .offline_save_dir
+        .clone();
+    match save_offline_bytes(&app, &configured, &bytes) {
+        Ok(path) => {
+            let _ = app.emit("screenshot-saved-offline", path.clone());
+            Ok(path)
+        }
+        Err(err) => {
+            let _ = app.emit("screenshot-offline-error", err.clone());
+            Err(err)
+        }
+    }
+}
+
+fn validate_browser_url(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 2048 {
+        return Err("Invalid URL".to_string());
+    }
+    let allowed = |byte: u8| {
+        byte.is_ascii_alphanumeric()
+            || matches!(byte, b':' | b'/' | b'.' | b'-' | b'_' | b'?' | b'=' | b'#')
+    };
+    if !trimmed.bytes().all(allowed) {
+        return Err("Refusing to open an untrusted URL".to_string());
+    }
+    let parsed = url::Url::parse(trimmed).map_err(|_| "Invalid URL".to_string())?;
+    if parsed.scheme() != "https"
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.port().is_some()
+    {
+        return Err("Refusing to open an untrusted URL".to_string());
+    }
+    let host = parsed.host_str().unwrap_or("");
+    if host != "ssdp.cc" && host != "docs.ssdp.cc" {
+        return Err("Refusing to open an untrusted URL".to_string());
+    }
+    Ok(parsed.to_string())
+}
+
+#[tauri::command]
+pub fn open_url(url: String) -> Result<(), String> {
+    let safe_url = validate_browser_url(&url)?;
+
+    #[cfg(target_os = "windows")]
+    let mut command = {
+        let mut c = Command::new("cmd");
+        c.args(["/C", "start", "", &safe_url]);
+        c
+    };
+    #[cfg(target_os = "macos")]
+    let mut command = {
+        let mut c = Command::new("open");
+        c.arg(&safe_url);
+        c
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut command = {
+        let mut c = Command::new("xdg-open");
+        c.arg(&safe_url);
+        c
+    };
+    command
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Could not open browser: {e}"))
+}
