@@ -4,6 +4,7 @@ mod commands;
 mod config;
 mod imaging;
 mod integration;
+mod shortcuts;
 mod state;
 mod tray;
 mod updater;
@@ -12,7 +13,7 @@ use std::sync::Mutex;
 
 use tauri::tray::TrayIconBuilder;
 use tauri::{Emitter, Manager, WindowEvent};
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+use tauri_plugin_global_shortcut::ShortcutState;
 use tauri_plugin_notification::NotificationExt;
 
 use config::{load_config, save_config};
@@ -58,9 +59,9 @@ pub fn run() {
                 );
             }
 
+            shortcuts::install(app.handle());
             let mut shortcut_error: Option<String> = None;
-            if let Err(err) = app.global_shortcut().register(cfg.shortcut.as_str()) {
-                let msg = format!("Could not register '{}': {err}", cfg.shortcut);
+            if let Err(msg) = shortcuts::register(app.handle(), cfg.shortcut.as_str()) {
                 eprintln!("[ssdp] {msg}");
                 shortcut_error = Some(msg);
             }

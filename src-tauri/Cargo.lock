@@ -3937,7 +3937,7 @@ dependencies = [
 
 [[package]]
 name = "ssdp"
-version = "0.3.9"
+version = "0.3.10"
 dependencies = [
  "arboard",
  "base64 0.22.1",
@@ -3955,6 +3955,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
  "url",
+ "windows-sys 0.61.2",
  "xcap",
 ]
 

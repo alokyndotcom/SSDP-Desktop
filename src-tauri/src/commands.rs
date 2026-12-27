@@ -14,6 +14,7 @@ use crate::config::{
     save_config, save_offline_bytes, SettingsPayload,
 };
 use crate::imaging;
+use crate::shortcuts;
 use crate::state::AppState;
 use crate::tray::{build_tray_menu, APP_TRAY_ID};
 
@@ -56,9 +57,7 @@ pub fn save_settings(
         .shortcut
         .clone();
 
-    let _ = app.global_shortcut().unregister_all();
-
-    match app.global_shortcut().register(new_shortcut.as_str()) {
+    match shortcuts::register(&app, new_shortcut.as_str()) {
         Ok(()) => {
             let cfg = {
                 let mut guard = state.config.lock().unwrap_or_else(|e| e.into_inner());
@@ -74,9 +73,8 @@ pub fn save_settings(
                 .unwrap_or_else(|e| e.into_inner()) = None;
             Ok(make_settings_payload(&cfg, None, offline_dir))
         }
-        Err(err) => {
-            let _ = app.global_shortcut().register(old_shortcut.as_str());
-            let msg = format!("Could not register '{new_shortcut}': {err}");
+        Err(msg) => {
+            let _ = shortcuts::register(&app, old_shortcut.as_str());
             *state
                 .shortcut_error
                 .lock()
@@ -92,6 +90,7 @@ pub fn set_shortcut_recording(
     state: State<'_, AppState>,
     recording: bool,
 ) -> Result<(), String> {
+    shortcuts::set_recording(recording);
     if recording {
         return app
             .global_shortcut()
@@ -105,8 +104,7 @@ pub fn set_shortcut_recording(
         .unwrap_or_else(|e| e.into_inner())
         .shortcut
         .clone();
-    let _ = app.global_shortcut().unregister_all();
-    match app.global_shortcut().register(shortcut.as_str()) {
+    match shortcuts::register(&app, shortcut.as_str()) {
         Ok(()) => {
             *state
                 .shortcut_error
@@ -114,8 +112,7 @@ pub fn set_shortcut_recording(
                 .unwrap_or_else(|e| e.into_inner()) = None;
             Ok(())
         }
-        Err(err) => {
-            let msg = format!("Could not register '{shortcut}': {err}");
+        Err(msg) => {
             *state
                 .shortcut_error
                 .lock()

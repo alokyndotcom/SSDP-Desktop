@@ -1,0 +1,203 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::OnceLock;
+
+use tauri::AppHandle;
+use tauri_plugin_global_shortcut::GlobalShortcutExt;
+
+static PRINTSCREEN_MODE: AtomicBool = AtomicBool::new(false);
+static PRINTSCREEN_PASSTHROUGH: AtomicBool = AtomicBool::new(false);
+#[cfg(target_os = "windows")]
+static HOOK_READY: AtomicBool = AtomicBool::new(false);
+static APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
+
+fn is_printscreen(shortcut: &str) -> bool {
+    shortcut.trim().eq_ignore_ascii_case("PrintScreen")
+}
+
+pub fn install(app: &AppHandle) {
+    let _ = APP_HANDLE.set(app.clone());
+    #[cfg(target_os = "windows")]
+    {
+        let ok = win_hook::install();
+        HOOK_READY.store(ok, Ordering::Relaxed);
+        if !ok {
+            eprintln!("[ssdp] could not install PrintScreen keyboard hook");
+        }
+    }
+}
+
+pub fn set_recording(recording: bool) {
+    PRINTSCREEN_PASSTHROUGH.store(recording, Ordering::Relaxed);
+}
+
+pub fn register(app: &AppHandle, shortcut: &str) -> Result<(), String> {
+    let printscreen = is_printscreen(shortcut);
+
+    #[cfg(target_os = "windows")]
+    if printscreen && HOOK_READY.load(Ordering::Relaxed) {
+        let _ = app.global_shortcut().unregister_all();
+        PRINTSCREEN_MODE.store(true, Ordering::Relaxed);
+        return Ok(());
+    }
+
+    PRINTSCREEN_MODE.store(false, Ordering::Relaxed);
+    let _ = app.global_shortcut().unregister_all();
+    match app.global_shortcut().register(shortcut) {
+        Ok(()) => {
+            if printscreen {
+                #[cfg(target_os = "windows")]
+                if HOOK_READY.load(Ordering::Relaxed) {
+                    PRINTSCREEN_MODE.store(true, Ordering::Relaxed);
+                }
+            }
+            Ok(())
+        }
+        Err(first_err) => {
+            #[cfg(target_os = "linux")]
+            if printscreen {
+                let released = release_desktop_printscreen();
+                if !released.is_empty() {
+                    let _ = app.global_shortcut().unregister_all();
+                    if app.global_shortcut().register(shortcut).is_ok() {
+                        return Ok(());
+                    }
+                    restore_desktop_printscreen(&released);
+                }
+            }
+            Err(format!("Could not register '{shortcut}': {first_err}"))
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn gsettings_get(schema: &str, key: &str) -> Option<String> {
+    let output = std::process::Command::new("gsettings")
+        .args(["get", schema, key])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    String::from_utf8(output.stdout)
+        .ok()
+        .map(|value| value.trim().to_string())
+}
+
+#[cfg(target_os = "linux")]
+fn gsettings_set(schema: &str, key: &str, value: &str) -> bool {
+    std::process::Command::new("gsettings")
+        .args(["set", schema, key, value])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false)
+}
+
+#[cfg(target_os = "linux")]
+fn release_desktop_printscreen() -> Vec<(String, String, String)> {
+    let wayland = std::env::var("WAYLAND_DISPLAY").is_ok()
+        || std::env::var("XDG_SESSION_TYPE")
+            .map(|value| value.eq_ignore_ascii_case("wayland"))
+            .unwrap_or(false);
+    if wayland {
+        return Vec::new();
+    }
+
+    let targets = [
+        ("org.cinnamon.desktop.keybindings.media-keys", "screenshot"),
+        ("org.gnome.shell.keybindings", "show-screenshot-ui"),
+        ("org.gnome.settings-daemon.plugins.media-keys", "screenshot"),
+        ("org.mate.control-center.keybinding", "screenshot"),
+    ];
+    let mut released = Vec::new();
+    for (schema, key) in targets {
+        let Some(original) = gsettings_get(schema, key) else {
+            continue;
+        };
+        if original.contains("Print") && original != "[]" && gsettings_set(schema, key, "[]") {
+            released.push((schema.to_string(), key.to_string(), original));
+        }
+    }
+    released
+}
+
+#[cfg(target_os = "linux")]
+fn restore_desktop_printscreen(released: &[(String, String, String)]) {
+    for (schema, key, value) in released {
+        let _ = gsettings_set(schema, key, value);
+    }
+}
+
+#[cfg(target_os = "windows")]
+mod win_hook {
+    use std::ptr;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        GetAsyncKeyState, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_SNAPSHOT,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CallNextHookEx, GetModuleHandleW, SetWindowsHookExW, KBDLLHOOKSTRUCT, WH_KEYBOARD_LL,
+        WM_KEYDOWN, WM_SYSKEYDOWN,
+    };
+
+    use super::{APP_HANDLE, PRINTSCREEN_MODE, PRINTSCREEN_PASSTHROUGH};
+
+    static LAST_TRIGGER: AtomicU64 = AtomicU64::new(0);
+
+    fn key_down(vk: i32) -> bool {
+        unsafe { GetAsyncKeyState(vk) < 0 }
+    }
+
+    unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        if code >= 0
+            && PRINTSCREEN_MODE.load(Ordering::Relaxed)
+            && !PRINTSCREEN_PASSTHROUGH.load(Ordering::Relaxed)
+        {
+            let message = wparam as u32;
+            if message == WM_KEYDOWN || message == WM_SYSKEYDOWN {
+                let info = *(lparam as *const KBDLLHOOKSTRUCT);
+                if info.vkCode == VK_SNAPSHOT as u32 {
+                    let modified = key_down(VK_CONTROL as i32)
+                        || key_down(VK_MENU as i32)
+                        || key_down(VK_SHIFT as i32)
+                        || key_down(VK_LWIN as i32)
+                        || key_down(VK_RWIN as i32);
+                    if !modified {
+                        let now = SystemTime::now()
+                            .duration_since(UNIX_EPOCH)
+                            .map(|d| d.as_millis() as u64)
+                            .unwrap_or(0);
+                        let last = LAST_TRIGGER.load(Ordering::Relaxed);
+                        if now.saturating_sub(last) >= 350 {
+                            LAST_TRIGGER.store(now, Ordering::Relaxed);
+                            if let Some(app) = APP_HANDLE.get() {
+                                let app = app.clone();
+                                std::thread::spawn(move || {
+                                    crate::capture::begin_region_selection(&app);
+                                });
+                            }
+                        }
+                        return 1;
+                    }
+                }
+            }
+        }
+        CallNextHookEx(ptr::null_mut(), code, wparam, lparam)
+    }
+
+    pub fn install() -> bool {
+        let hook = unsafe {
+            SetWindowsHookExW(
+                WH_KEYBOARD_LL,
+                Some(hook_proc),
+                GetModuleHandleW(ptr::null()),
+                0,
+            )
+        };
+        !hook.is_null()
+    }
+}

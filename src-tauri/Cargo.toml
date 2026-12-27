@@ -1,6 +1,6 @@
 [package]
 name = "ssdp"
-version = "0.3.9"
+version = "0.3.10"
 description = "SSDP Desktop - screenshot to link, from your tray"
 authors = ["Alokyn"]
 homepage = "https://ssdp.cc"
@@ -32,6 +32,9 @@ base64 = "0.22"
 jpeg-encoder = { version = "0.7", features = ["simd"] }
 image-webp = "0.2"
 png = "0.18"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_LibraryLoader"] }
 
 [profile.release]
 panic = "abort"
