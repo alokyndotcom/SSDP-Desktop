@@ -94,13 +94,21 @@ Install the Tauri CLI once (the GitHub Actions workflow installs it automaticall
 npm install -g @tauri-apps/cli@^2
 ```
 
-Linux AppImage:
+Linux AppImage + `.deb` package:
 
 ```bash
 TAURI_SIGNING_PRIVATE_KEY="$HOME/.tauri/ssdp.key" \
 TAURI_SIGNING_PRIVATE_KEY_PASSWORD="" \
-tauri build --bundles appimage
+tauri build --bundles appimage,deb
 ```
+
+On Linux Mint / Ubuntu / Debian, install the `.deb` to get the app in the menu/search bar automatically:
+
+```bash
+sudo apt install ./SSDP_0.3.2_amd64.deb
+```
+
+The `.deb` installs `/usr/bin/ssdp`, icons, and `SSDP.desktop`, so searching **SSDP** in the menu finds and launches it. The AppImage stays portable and supports in-app updates; `.deb` versions are updated by installing the new `.deb`.
 
 Windows NSIS installer (run on Windows):
 
@@ -110,11 +118,11 @@ $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = ""
 tauri build --bundles nsis
 ```
 
-Updater artifacts are written under `src-tauri/target/release/bundle/`:
-- Linux: `appimage/*.AppImage` + `.AppImage.sig`
-- Windows: `nsis/*-setup.exe` + `.exe.sig`
+Bundles are written under `src-tauri/target/release/bundle/`:
+- Linux: `appimage/*.AppImage` + `.sig` (auto-updating), `deb/*.deb` (desktop-menu installer)
+- Windows: `nsis/*-setup.exe` + `.sig` (auto-updating)
 
-Only AppImage (Linux) and NSIS (Windows) are auto-updated. `.deb`, `.rpm`, and raw binaries must be replaced manually.
+Only AppImage (Linux) and NSIS (Windows) are auto-updated. The `.deb` and raw binaries must be replaced manually with the new version.
 
 ## Auto updater and GitHub Releases
 
@@ -142,8 +150,8 @@ If the key was generated without a password, leave `TAURI_SIGNING_PRIVATE_KEY_PA
 
 `.github/workflows/release.yml` runs on `v*` tags (or manually from Actions):
 
-1. Builds Linux AppImage (Ubuntu 24.04) and Windows NSIS installer.
-2. Signs both bundles with the private key secret.
+1. Builds Linux AppImage + `.deb` (Ubuntu 24.04) and Windows NSIS installer.
+2. Signs updater bundles with the private key secret.
 3. Creates a GitHub Release named `SSDP vX.Y.Z`.
 4. Uploads installers, `.sig` files, and `latest.json`.
 

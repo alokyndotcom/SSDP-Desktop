@@ -16,7 +16,7 @@ jobs:
       matrix:
         include:
           - platform: ubuntu-24.04
-            args: --bundles appimage
+            args: --bundles appimage,deb
           - platform: windows-latest
             args: --bundles nsis
     runs-on: ${{ matrix.platform }}

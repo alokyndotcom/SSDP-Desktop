@@ -17,6 +17,7 @@
     let busy = false;
     let checking = false;
     let installed = false;
+    let canInstall = true;
     let lastError = "";
 
     function setStatus(text, kind = "") {
@@ -36,7 +37,7 @@
     function render() {
       elements.checkBtn.disabled = busy || checking;
       elements.checkBtn.textContent = checking ? "Checking..." : "Check";
-      elements.installBtn.classList.toggle("hidden", !availableVersion || installed);
+      elements.installBtn.classList.toggle("hidden", !availableVersion || installed || !canInstall);
       elements.installBtn.disabled = busy || checking;
       elements.installBtn.textContent = "Download & install";
       elements.restartBtn.classList.toggle("hidden", !installed);
@@ -44,8 +45,14 @@
       elements.notes.classList.toggle("hidden", !notes);
       elements.notes.textContent = notes;
       elements.progress.classList.toggle("hidden", !busy);
-      elements.autoNote.textContent = lastError ? lastError : "";
-      elements.autoNote.classList.toggle("hidden", !lastError);
+      const packageNote =
+        availableVersion && !installed && !canInstall
+          ? "Linux package install: download the new .deb from GitHub Releases to update."
+          : "";
+      const message = lastError || packageNote;
+      elements.autoNote.textContent = message;
+      elements.autoNote.classList.toggle("hidden", !message);
+      elements.autoNote.classList.toggle("update-error", Boolean(lastError));
     }
 
     async function check({ auto = false } = {}) {
@@ -61,11 +68,13 @@
         if (info && info.available && info.version) {
           availableVersion = info.version;
           notes = info.notes || "";
+          canInstall = info.install_supported !== false;
           installed = false;
           setStatus(`SSDP v${info.version} is available`, "ok");
         } else {
           availableVersion = null;
           notes = "";
+          canInstall = true;
           installed = false;
           setStatus("SSDP is up to date", "");
         }
@@ -80,7 +89,7 @@
     }
 
     async function install() {
-      if (busy || !availableVersion) return;
+      if (busy || !availableVersion || !canInstall) return;
       busy = true;
       lastError = "";
       setProgress(null);

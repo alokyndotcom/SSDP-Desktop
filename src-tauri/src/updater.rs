@@ -11,6 +11,18 @@ pub struct UpdateInfo {
     pub version: Option<String>,
     pub notes: Option<String>,
     pub date: Option<String>,
+    pub install_supported: bool,
+}
+
+fn install_supported() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        std::env::var_os("APPIMAGE").is_some()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        true
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -48,6 +60,7 @@ pub async fn check_for_update(app: AppHandle) -> Result<UpdateInfo, String> {
                 .filter(|body| !body.trim().is_empty()),
             date: update.date.map(|date| date.to_string()),
             version: Some(update.version.clone()),
+            install_supported: install_supported(),
         }),
         None => Ok(UpdateInfo {
             available: false,
@@ -55,6 +68,7 @@ pub async fn check_for_update(app: AppHandle) -> Result<UpdateInfo, String> {
             version: None,
             notes: None,
             date: None,
+            install_supported: install_supported(),
         }),
     }
 }
