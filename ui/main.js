@@ -32,6 +32,9 @@ const cloudShortcutError = document.getElementById("cloudShortcutError");
 const autostartToggle = document.getElementById("autostartToggle");
 const autostartError = document.getElementById("autostartError");
 const cloudSendingToggle = document.getElementById("cloudSendingToggle");
+const adminCard = document.getElementById("adminCard");
+const restartAdminBtn = document.getElementById("restartAdminBtn");
+const adminError = document.getElementById("adminError");
 
 const updateStatus = document.getElementById("updateStatus");
 const updateNotes = document.getElementById("updateNotes");
@@ -66,6 +69,8 @@ let autostartBusy = false;
 let cloudSending = true;
 let cloudSendingBusy = false;
 let offlinePickBusy = false;
+let runtimeStatus = { is_windows: false, is_elevated: false };
+let restartAdminBusy = false;
 
 let smoothTarget = null;
 let smoothRaf = 0;
@@ -334,6 +339,49 @@ function renderCloudSending() {
   cloudSendingToggle.disabled = cloudSendingBusy || connecting;
 }
 
+function renderAdminError(err) {
+  if (err) {
+    adminError.textContent = err;
+    adminError.classList.remove("hidden");
+  } else {
+    adminError.textContent = "";
+    adminError.classList.add("hidden");
+  }
+}
+
+function renderAdminCard() {
+  const needsAdmin = runtimeStatus.is_windows && !runtimeStatus.is_elevated;
+  adminCard.classList.toggle("hidden", !needsAdmin);
+  restartAdminBtn.disabled = restartAdminBusy || connecting;
+  restartAdminBtn.textContent = restartAdminBusy ? "Restarting..." : "Restart as administrator";
+}
+
+async function loadRuntimeStatus() {
+  if (!tauri) return;
+  try {
+    runtimeStatus = await tauri.core.invoke("get_runtime_status");
+  } catch {
+    runtimeStatus = { is_windows: false, is_elevated: false };
+  }
+  renderAdminCard();
+}
+
+async function restartAsAdmin() {
+  if (!tauri || restartAdminBusy) return;
+  restartAdminBusy = true;
+  renderAdminError(null);
+  renderAdminCard();
+  try {
+    await tauri.core.invoke("restart_as_admin");
+  } catch (err) {
+    const message = typeof err === "string" ? err : (err && err.message) || String(err);
+    renderAdminError(message);
+    showToast("Could not restart as administrator", "error");
+    restartAdminBusy = false;
+    renderAdminCard();
+  }
+}
+
 async function toggleCloudSending() {
   if (!tauri || cloudSendingBusy) return;
   const next = !cloudSending;
@@ -406,6 +454,7 @@ function setConnecting(value) {
   syncSaveButtons();
   renderAutostart();
   renderCloudSending();
+  renderAdminCard();
 }
 
 function stopPolling() {
@@ -437,7 +486,7 @@ function applySettings(
   cloudSending = settings.cloud_sending !== false;
   renderCloudSending();
   if (offlineDirInput) offlineDirInput.value = settings.offline_save_dir || "";
-  versionEl.textContent = `v${settings.version || "0.3.17"}`;
+  versionEl.textContent = `v${settings.version || "0.3.18"}`;
   renderShortcutError(settings.shortcut_error);
   renderCloudShortcutError(null);
   renderOfflineError(null);
@@ -453,6 +502,7 @@ async function loadSettings() {
     const settings = await tauri.core.invoke("get_settings");
     applySettings(settings);
     await loadAutostart();
+    await loadRuntimeStatus();
     return true;
   } catch (err) {
     renderShortcutError(String(err));
@@ -729,6 +779,7 @@ connectBtn.addEventListener("click", connect);
 disconnectBtn.addEventListener("click", disconnect);
 autostartToggle.addEventListener("click", () => void toggleAutostart());
 cloudSendingToggle.addEventListener("click", () => void toggleCloudSending());
+restartAdminBtn.addEventListener("click", () => void restartAsAdmin());
 
 if (offlineDirInput) {
   offlineDirInput.addEventListener("click", () => void chooseOfflineFolder());

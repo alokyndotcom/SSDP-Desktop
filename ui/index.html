@@ -21,7 +21,7 @@
         <span class="crumb">Settings</span>
       </div>
       <div class="topbar-actions">
-        <span id="version" class="mono-meta">v0.3.17</span>
+        <span id="version" class="mono-meta">v0.3.18</span>
         <button id="supportBtn" class="btn btn-outline btn-compact" type="button">Support</button>
       </div>
     </header>
@@ -45,11 +45,6 @@
           Click Record, press the keys you want (for example <code>Ctrl+Shift+S</code>), then Save.
           <code>Esc</code> cancels recording.
         </p>
-        <p class="hint">
-          On Windows, if PrintScreen still opens another capture app, start SSDP as administrator
-          (right-click the SSDP shortcut or EXE and choose Run as administrator). A normal-privilege app
-          cannot override another app that is already intercepting PrintScreen.
-        </p>
         <div class="field">
           <label for="expiry">Link expiry</label>
           <select id="expiry">
@@ -60,6 +55,18 @@
             <option value="1m">1 month</option>
           </select>
         </div>
+      </section>
+
+      <section id="adminCard" class="card hidden">
+        <div class="card-heading">
+          <p class="eyebrow">Administrator</p>
+          <p class="desc">
+            SSDP is not running as administrator. Another app may intercept PrintScreen before SSDP.
+            Restart SSDP as administrator to take priority.
+          </p>
+        </div>
+        <button id="restartAdminBtn" class="btn" type="button">Restart as administrator</button>
+        <div id="adminError" class="alert hidden" role="alert"></div>
       </section>
 
       <section class="card">

@@ -2,6 +2,7 @@ mod capture;
 mod clipboard;
 mod commands;
 mod config;
+mod elevation;
 mod imaging;
 mod integration;
 mod shortcuts;
@@ -45,6 +46,10 @@ fn toggle_cloud_sending<R: Runtime>(app: &AppHandle<R>) {
 }
 
 pub fn run() {
+    let launched_elevated = std::env::args().any(|arg| arg == elevation::ELEVATED_ARG);
+    if cfg!(target_os = "windows") && launched_elevated {
+        std::thread::sleep(std::time::Duration::from_millis(800));
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_settings(app);
@@ -79,7 +84,7 @@ pub fn run() {
                 })
                 .build(),
         )
-        .setup(|app| {
+        .setup(move |app| {
             let config_path = app.path().app_config_dir()?.join("config.json");
             let mut cfg = load_config(&config_path);
             let config_existed = config_path.exists();
@@ -170,10 +175,16 @@ pub fn run() {
                 ))
                 .show();
 
+            if launched_elevated {
+                show_settings(app.handle());
+            }
+
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_settings,
+            commands::get_runtime_status,
+            commands::restart_as_admin,
             commands::save_settings,
             commands::set_shortcut_recording,
             commands::get_autostart,

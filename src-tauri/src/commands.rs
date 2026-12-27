@@ -13,10 +13,30 @@ use crate::config::{
     make_settings_payload, normalize_expiry, normalize_shortcut, resolve_offline_dir,
     save_config, save_offline_bytes, SettingsPayload,
 };
+use crate::elevation;
 use crate::imaging;
 use crate::shortcuts;
 use crate::state::AppState;
 use crate::tray::{build_tray_menu, APP_TRAY_ID};
+
+#[derive(Debug, serde::Serialize)]
+pub struct RuntimeStatus {
+    pub is_windows: bool,
+    pub is_elevated: bool,
+}
+
+#[tauri::command]
+pub fn get_runtime_status() -> RuntimeStatus {
+    RuntimeStatus {
+        is_windows: cfg!(target_os = "windows"),
+        is_elevated: elevation::is_elevated(),
+    }
+}
+
+#[tauri::command]
+pub fn restart_as_admin(app: AppHandle) -> Result<(), String> {
+    elevation::restart_as_admin(&app)
+}
 
 #[tauri::command]
 pub fn get_settings(app: AppHandle, state: State<'_, AppState>) -> SettingsPayload {
