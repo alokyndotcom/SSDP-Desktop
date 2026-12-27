@@ -21,7 +21,7 @@
         <span class="crumb">Settings</span>
       </div>
       <div class="topbar-actions">
-        <span id="version" class="mono-meta">v0.3.16</span>
+        <span id="version" class="mono-meta">v0.3.17</span>
         <button id="supportBtn" class="btn btn-outline btn-compact" type="button">Support</button>
       </div>
     </header>
@@ -44,6 +44,11 @@
         <p id="shortcutHint" class="hint">
           Click Record, press the keys you want (for example <code>Ctrl+Shift+S</code>), then Save.
           <code>Esc</code> cancels recording.
+        </p>
+        <p class="hint">
+          On Windows, if PrintScreen still opens another capture app, start SSDP as administrator
+          (right-click the SSDP shortcut or EXE and choose Run as administrator). A normal-privilege app
+          cannot override another app that is already intercepting PrintScreen.
         </p>
         <div class="field">
           <label for="expiry">Link expiry</label>

@@ -12,7 +12,7 @@ Built with **Rust + Tauri 2** and a small static HTML/CSS/JS UI in `ui/`.
 
 - Runs in the system tray (`Login…`/`Logout`, `Settings…`, `Exit`).
 - Single instance: launching SSDP again focuses the existing tray app instead of starting a second copy.
-- Global screenshot shortcut, default `PrintScreen`. In Settings click **Record**, press the key combination, then **Save**. `Esc` cancels recording. On Windows a dedicated low-level keyboard hook takes `PrintScreen` before Snipping Tool (with a 15-second watchdog that re-asserts the registry setting and reinstalls the hook if Windows drops it), disables both Windows Print-Screen-to-Snipping registry values and broadcasts the keyboard setting change, and keeps a global-hotkey backup; on Linux X11 the app frees a conflicting Cinnamon/GNOME `PrintScreen` binding (and restores it if registration still fails) so the SSDP overlay opens instead of the system tool. No administrator rights are required: the hook and `HKCU` registry setting work as a standard user.
+- Global screenshot shortcut, default `PrintScreen`. In Settings click **Record**, press the key combination, then **Save**. `Esc` cancels recording. On Windows a dedicated low-level keyboard hook takes `PrintScreen` before Snipping Tool (with a 15-second watchdog that re-asserts the registry setting and reinstalls the hook if Windows drops it), disables both Windows Print-Screen-to-Snipping registry values and broadcasts the keyboard setting change, and keeps a global-hotkey backup; on Linux X11 the app frees a conflicting Cinnamon/GNOME `PrintScreen` binding (and restores it if registration still fails) so the SSDP overlay opens instead of the system tool. If another app also intercepts `PrintScreen`, SSDP may only override it when SSDP is started as administrator (right-click the SSDP shortcut or EXE and choose **Run as administrator**).
 - Press the shortcut, drag a region across one or more monitors, and the crop is copied to the clipboard as an image.
 - **Cloud sending:** toggle in Settings (on by default) with its own optional shortcut recorder (Record, Clear, Save) to switch cloud sending on/off from anywhere. When on and connected, captures are compressed to WebP (adaptive quality, target 600 KB or less), uploaded to `ssdp.cc`, and the link replaces the clipboard image. When off, captures stay local.
 - **Offline saving:** disconnected captures (or Cloud sending off) stay on the clipboard and are saved as lossless PNG files in the Offline saving folder (default `~/Pictures/SSDP`). Click the folder path in Settings to open the native folder picker; the folder is created automatically on startup if missing.
@@ -87,7 +87,7 @@ cd src-tauri
 cargo run
 ```
 
-If `PrintScreen` is taken by Snipping Tool, turn off **Settings → Accessibility → Keyboard → Use the Print Screen key to open Snipping Tool**, or record a different shortcut in SSDP Settings.
+If `PrintScreen` is taken by Snipping Tool or another capture app, turn off **Settings → Accessibility → Keyboard → Use the Print Screen key to open Snipping Tool** and/or start SSDP as administrator (right-click the SSDP shortcut or EXE and choose **Run as administrator**), or record a different shortcut in SSDP Settings.
 
 ## Build installers
 
@@ -202,6 +202,7 @@ https://github.com/alokyndotcom/SSDP-Desktop/releases/latest/download/latest.jso
 | --- | --- |
 | No tray icon | Install runtime package `libayatana-appindicator3-1` and make sure your panel has a tray applet. |
 | `Could not register ...` shortcut | The shortcut is taken by the desktop; record a different one in Settings. |
+| PrintScreen opens another app | Exit SSDP from the tray and start it as administrator so it can override another app intercepting `PrintScreen`. |
 | Shortcut recording does nothing | Keep the Settings window focused while pressing the keys; `Esc` cancels. |
 | Nothing on clipboard after capture | Use an X11 session; some Wayland compositors block global shortcuts/capture. |
 | Update check says failed | The build still has the placeholder endpoint or cannot reach GitHub; use a release built by the workflow. |
