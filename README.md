@@ -136,7 +136,7 @@ If the key was generated without a password, leave `TAURI_SIGNING_PRIVATE_KEY_PA
 
 `.github/workflows/release.yml` runs on `v*` tags (or manually from Actions):
 
-1. Builds Linux AppImage and Windows NSIS installer.
+1. Builds Linux AppImage (Ubuntu 24.04) and Windows NSIS installer.
 2. Signs both bundles with the private key secret.
 3. Creates a GitHub Release named `SSDP vX.Y.Z`.
 4. Uploads installers, `.sig` files, and `latest.json`.
