@@ -11,6 +11,7 @@ Built with **Rust + Tauri 2** and a small static HTML/CSS/JS UI in `ui/`.
 ## Features
 
 - Runs in the system tray (`Login…`/`Logout`, `Settings…`, `Exit`).
+- Single instance: launching SSDP again focuses the existing tray app instead of starting a second copy.
 - Global screenshot shortcut, default `PrintScreen`. In Settings click **Record**, press the key combination, then **Save**. `Esc` cancels recording.
 - Press the shortcut, drag a region across one or more monitors, and the crop is copied to the clipboard as an image.
 - **Online saving:** connected captures are compressed to WebP (adaptive quality, target 600 KB or less), uploaded to `ssdp.cc`, and the link replaces the clipboard image.
