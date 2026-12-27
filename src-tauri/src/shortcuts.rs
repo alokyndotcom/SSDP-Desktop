@@ -136,12 +136,13 @@ mod win_hook {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_SNAPSHOT,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, GetModuleHandleW, SetWindowsHookExW, KBDLLHOOKSTRUCT, WH_KEYBOARD_LL,
-        WM_KEYDOWN, WM_SYSKEYDOWN,
+        CallNextHookEx, SetWindowsHookExW, KBDLLHOOKSTRUCT, WH_KEYBOARD_LL, WM_KEYDOWN,
+        WM_SYSKEYDOWN,
     };
 
     use super::{APP_HANDLE, PRINTSCREEN_MODE, PRINTSCREEN_PASSTHROUGH};

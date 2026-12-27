@@ -1,5 +1,7 @@
 use crate::config::Config;
-use tauri::{AppHandle, Manager, Runtime};
+#[allow(unused_imports)]
+use tauri::Manager;
+use tauri::{AppHandle, Runtime};
 use tauri_plugin_autostart::ManagerExt;
 
 pub fn apply<R: Runtime>(app: &AppHandle<R>, cfg: &mut Config) -> bool {
