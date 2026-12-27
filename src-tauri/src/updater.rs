@@ -130,7 +130,15 @@ pub async fn install_update(app: AppHandle) -> Result<String, String> {
             total: None,
         },
     );
-    Ok(version)
+    #[cfg(target_os = "windows")]
+    {
+        Ok(version)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = version;
+        app.restart()
+    }
 }
 
 #[tauri::command]

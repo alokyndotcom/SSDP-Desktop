@@ -180,7 +180,7 @@ https://github.com/alokyndotcom/SSDP-Desktop/releases/latest/download/latest.jso
 
 - The app checks for an update in the background after launch and when you click **Check** in Settings → Updates.
 - If a newer signed version is available, click **Download & install**; Tauri verifies the signature before installing.
-- On Linux, click **Restart to update** after installation. On Windows the installer handles the restart.
+- After installation the app restarts automatically so the new version is applied (Windows installer handles the restart; Linux/macOS restart from the app). **Restart to update** remains as a manual fallback if needed.
 - Endpoint config, pubkey, and artifact generation are in `src-tauri/tauri.conf.json` (`bundle.createUpdaterArtifacts` and `plugins.updater`).
 
 ## Settings

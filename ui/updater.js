@@ -100,7 +100,7 @@
         installed = true;
         if (version) availableVersion = version;
         setProgress(1);
-        setStatus(`SSDP v${availableVersion} installed. Restart to finish.`, "ok");
+        setStatus(`SSDP v${availableVersion} installed. Restarting...`, "ok");
       } catch (err) {
         lastError = errorMessage(err);
         setStatus("Update failed", "error");
@@ -131,7 +131,7 @@
       } else if (payload.stage === "installed") {
         setProgress(1);
         installed = true;
-        setStatus(`SSDP v${availableVersion} installed. Restart to finish.`, "ok");
+        setStatus(`SSDP v${availableVersion} installed. Restarting...`, "ok");
         render();
       }
     }
