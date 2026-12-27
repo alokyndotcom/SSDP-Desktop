@@ -30,7 +30,8 @@ impl VirtualBounds {
 pub struct SelectionResult {
     pub width: u32,
     pub height: u32,
-    pub webp_base64: Option<String>,
+    pub image_base64: Option<String>,
+    pub mime_type: Option<String>,
 }
 
 struct RawShot {
@@ -370,11 +371,12 @@ pub fn complete_selection(
     };
 
     if upload_enabled {
-        let webp = imaging::encode_webp(&cropped, sw, sh)?;
+        let (image, mime_type) = imaging::encode_online_image(&cropped, sw, sh)?;
         return Ok(SelectionResult {
             width: sw,
             height: sh,
-            webp_base64: Some(imaging::encode_base64(&webp)),
+            image_base64: Some(imaging::encode_base64(&image)),
+            mime_type: Some(mime_type.to_string()),
         });
     }
 
@@ -396,6 +398,7 @@ pub fn complete_selection(
     Ok(SelectionResult {
         width: sw,
         height: sh,
-        webp_base64: None,
+        image_base64: None,
+        mime_type: None,
     })
 }

@@ -130,10 +130,15 @@ async function complete(x, y, w, h) {
     console.error("complete_selection failed", err);
     return;
   }
-  if (!result || !result.webp_base64) return;
+  if (!result || !result.image_base64) return;
   void (async () => {
     try {
-      const uploaded = await ssdpUploadImage(result.webp_base64, result.width, result.height);
+      const uploaded = await ssdpUploadImage(
+        result.image_base64,
+        result.width,
+        result.height,
+        result.mime_type || "image/png",
+      );
       if (!uploaded) return;
       await tauri.core.invoke("copy_text", { text: uploaded.url });
       try {
@@ -148,7 +153,7 @@ async function complete(x, y, w, h) {
       console.error("upload failed", err);
       let savedOffline = false;
       try {
-        await tauri.core.invoke("save_offline_copy", { webpBase64: result.webp_base64 });
+        await tauri.core.invoke("save_offline_copy", { imageBase64: result.image_base64 });
         savedOffline = true;
       } catch (saveErr) {
         console.error("offline fallback failed", saveErr);

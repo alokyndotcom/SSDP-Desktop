@@ -107,13 +107,16 @@ function ssdpBase64ToBlob(base64, type) {
   return new Blob([bytes], { type });
 }
 
-async function ssdpUploadImage(webpBase64, width, height) {
-  if (!webpBase64) return null;
+async function ssdpUploadImage(imageBase64, width, height, mimeType = "image/png") {
+  if (!imageBase64) return null;
+  const type = mimeType || "image/png";
+  const extension = type === "image/webp" ? "webp" : type === "image/jpeg" ? "jpg" : "png";
+  const filename = `screenshot.${extension}`;
   const settings = await ssdpGetSettings();
   const expiry = settings.expiry || "never";
   const form = new FormData();
-  form.append("file", ssdpBase64ToBlob(webpBase64, "image/webp"), "screenshot.webp");
-  form.append("filename", "screenshot.webp");
+  form.append("file", ssdpBase64ToBlob(imageBase64, type), filename);
+  form.append("filename", filename);
   form.append("width", String(width));
   form.append("height", String(height));
   form.append("expiry", expiry);

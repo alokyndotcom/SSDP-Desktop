@@ -269,16 +269,22 @@ pub fn copy_text(state: State<'_, AppState>, text: String) -> Result<(), String>
 pub fn save_offline_copy(
     app: AppHandle,
     state: State<'_, AppState>,
-    webp_base64: String,
+    image_base64: String,
 ) -> Result<String, String> {
     const MAX_OFFLINE_BYTES: usize = 64 * 1024 * 1024;
-    let webp = base64::engine::general_purpose::STANDARD
-        .decode(webp_base64.as_bytes())
+    let image = base64::engine::general_purpose::STANDARD
+        .decode(image_base64.as_bytes())
         .map_err(|e| format!("Invalid image data: {e}"))?;
-    if webp.len() > MAX_OFFLINE_BYTES {
+    if image.len() > MAX_OFFLINE_BYTES {
         return Err("Image is too large to save offline.".to_string());
     }
-    let png = imaging::webp_to_png(&webp)?;
+    let png = if image.starts_with(&[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) {
+        image
+    } else if image.starts_with(b"RIFF") && image.get(8..12) == Some(b"WEBP") {
+        imaging::webp_to_png(&image)?
+    } else {
+        return Err("Unsupported image format for offline save.".to_string());
+    };
     let configured = state
         .config
         .lock()

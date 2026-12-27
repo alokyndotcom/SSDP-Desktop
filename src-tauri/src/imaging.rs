@@ -2,6 +2,8 @@ use std::io::Cursor;
 
 use base64::Engine;
 
+pub const PNG_UPLOAD_TARGET_BYTES: usize = 2 * 1024 * 1024;
+
 pub fn encode_webp(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> {
     const TARGET_BYTES: usize = 600 * 1024;
     let mut best: Option<Vec<u8>> = None;
@@ -41,6 +43,19 @@ pub fn encode_png(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>, Strin
             .map_err(|e| format!("PNG encode failed: {e}"))?;
     }
     Ok(out)
+}
+
+pub fn encode_online_image(
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+) -> Result<(Vec<u8>, &'static str), String> {
+    let png = encode_png(rgba, width, height)?;
+    if png.len() <= PNG_UPLOAD_TARGET_BYTES {
+        return Ok((png, "image/png"));
+    }
+    let webp = encode_webp(rgba, width, height)?;
+    Ok((webp, "image/webp"))
 }
 
 pub fn webp_to_png(webp: &[u8]) -> Result<Vec<u8>, String> {

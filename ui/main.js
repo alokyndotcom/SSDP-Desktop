@@ -486,7 +486,7 @@ function applySettings(
   cloudSending = settings.cloud_sending !== false;
   renderCloudSending();
   if (offlineDirInput) offlineDirInput.value = settings.offline_save_dir || "";
-  versionEl.textContent = `v${settings.version || "0.3.18"}`;
+  versionEl.textContent = `v${settings.version || "0.3.19"}`;
   renderShortcutError(settings.shortcut_error);
   renderCloudShortcutError(null);
   renderOfflineError(null);
