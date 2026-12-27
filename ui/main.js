@@ -368,7 +368,7 @@ function applySettings(settings, { preserveShortcutPending = false } = {}) {
   recorder.setCurrent(savedShortcut, { preservePending: preserveShortcutPending });
   expirySelect.value = settings.expiry || "never";
   if (offlineDirInput) offlineDirInput.value = settings.offline_save_dir || "";
-  versionEl.textContent = `v${settings.version || "0.3.7"}`;
+  versionEl.textContent = `v${settings.version || "0.3.8"}`;
   renderShortcutError(settings.shortcut_error);
   renderOfflineError(null);
   setAuthState(!!settings.logged_in, settings.account_email || "");
