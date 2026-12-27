@@ -66,3 +66,22 @@ jobs:
           updaterJsonPreferNsis: true
           retryAttempts: 2
           args: ${{ matrix.args }}
+
+  checksums:
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate and upload SHA256SUMS.txt
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          TAG="v$(node -p "require('./src-tauri/tauri.conf.json').version")"
+          mkdir -p release-assets
+          gh release download "$TAG" --dir release-assets
+          rm -f release-assets/SHA256SUMS.txt
+          (cd release-assets && sha256sum * | sort -k2 > SHA256SUMS.txt)
+          gh release upload "$TAG" release-assets/SHA256SUMS.txt --clobber
+          cat release-assets/SHA256SUMS.txt

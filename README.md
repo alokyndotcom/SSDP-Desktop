@@ -150,6 +150,13 @@ If the key was generated without a password, leave `TAURI_SIGNING_PRIVATE_KEY_PA
 2. Signs updater bundles with the private key secret.
 3. Creates a GitHub Release named `SSDP vX.Y.Z`.
 4. Uploads installers, `.sig` files, and `latest.json`.
+5. Generates and uploads `SHA256SUMS.txt` for all release assets.
+
+Windows installer metadata uses publisher `SSDP`, homepage `https://ssdp.cc`, and copyright `© 2026 SSDP` (no Authenticode certificate yet, so Windows may still show an unknown-publisher prompt). Verify a download with:
+
+```bash
+sha256sum -c SHA256SUMS.txt
+```
 
 Push the repo to GitHub once, then release:
 

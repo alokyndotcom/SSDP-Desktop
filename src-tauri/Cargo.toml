@@ -1,8 +1,10 @@
 [package]
 name = "ssdp"
-version = "0.3.6"
+version = "0.3.7"
 description = "SSDP Desktop - screenshot to link, from your tray"
 authors = ["Alokyn"]
+homepage = "https://ssdp.cc"
+repository = "https://github.com/alokyndotcom/SSDP-Desktop"
 edition = "2021"
 rust-version = "1.94"
 
