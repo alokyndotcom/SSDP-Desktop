@@ -26,6 +26,10 @@ pub struct Config {
     pub expiry: String,
     #[serde(default)]
     pub offline_save_dir: String,
+    #[serde(default)]
+    pub desktop_setup_done: bool,
+    #[serde(default)]
+    pub appimage_path: String,
 }
 
 fn default_shortcut() -> String {
@@ -48,6 +52,8 @@ impl Default for Config {
             account_email: String::new(),
             expiry: default_expiry(),
             offline_save_dir: String::new(),
+            desktop_setup_done: false,
+            appimage_path: String::new(),
         }
     }
 }

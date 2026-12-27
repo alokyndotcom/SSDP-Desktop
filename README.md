@@ -20,8 +20,9 @@ Built with **Rust + Tauri 2** and a small static HTML/CSS/JS UI in `ui/`.
 - Connection heartbeat every 30 minutes, updated after every capture.
 - System notification when the app starts, showing the current capture shortcut.
 - Optional **Startup** switch in Settings to launch SSDP automatically when you sign in (Linux and Windows).
-- Signed automatic updates from GitHub Releases (Settings → Updates).
-- Compact Settings window with internal scrolling so it fits smaller screens.
+- Signed automatic updates from GitHub Releases (Settings → Updates, or tray → **Check for Updates…**); the app restarts automatically after installing an update.
+- Linux AppImage self-integrates on first launch: adds **SSDP** to the applications menu/search bar, enables startup at sign-in, and refreshes the launcher after every update/launch. On Windows the NSIS installer adds menu entries and the first launch enables startup.
+- Compact Settings window with internal scrolling and smooth wheel scrolling so it fits smaller screens.
 - Config is stored in `~/.config/com.alokyn.shot/config.json` on Linux and `%APPDATA%\com.alokyn.shot\config.json` on Windows, with `0600` permissions on Unix.
 
 ## Project layout
@@ -95,21 +96,15 @@ Install the Tauri CLI once (the GitHub Actions workflow installs it automaticall
 npm install -g @tauri-apps/cli@^2
 ```
 
-Linux AppImage + `.deb` package:
+Linux AppImage:
 
 ```bash
 TAURI_SIGNING_PRIVATE_KEY="$HOME/.tauri/ssdp.key" \
 TAURI_SIGNING_PRIVATE_KEY_PASSWORD="" \
-tauri build --bundles appimage,deb
+tauri build --bundles appimage
 ```
 
-On Linux Mint / Ubuntu / Debian, install the `.deb` to get the app in the menu/search bar automatically:
-
-```bash
-sudo apt install ./SSDP_*.deb
-```
-
-The `.deb` installs `/usr/bin/ssdp`, icons, and `SSDP.desktop`, so searching **SSDP** in the menu finds and launches it. The AppImage stays portable and supports in-app updates; `.deb` versions are updated by installing the new `.deb`.
+On first launch the AppImage creates `~/.local/share/applications/ssdp.desktop` and an icon, so **SSDP** appears in the applications menu/search bar, and enables the Startup entry (it can be turned off in Settings → Startup later). Launching/updating refreshes the desktop entry to the current AppImage path.
 
 Windows NSIS installer (run on Windows):
 
@@ -120,10 +115,10 @@ tauri build --bundles nsis
 ```
 
 Bundles are written under `src-tauri/target/release/bundle/`:
-- Linux: `appimage/*.AppImage` + `.sig` (auto-updating), `deb/*.deb` (desktop-menu installer)
+- Linux: `appimage/*.AppImage` + `.sig` (auto-updating)
 - Windows: `nsis/*-setup.exe` + `.sig` (auto-updating)
 
-Only AppImage (Linux) and NSIS (Windows) are auto-updated. The `.deb` and raw binaries must be replaced manually with the new version.
+Only AppImage (Linux) and NSIS (Windows) are auto-updated. Raw binaries must be replaced manually with the new version.
 
 ## Auto updater and GitHub Releases
 
@@ -151,7 +146,7 @@ If the key was generated without a password, leave `TAURI_SIGNING_PRIVATE_KEY_PA
 
 `.github/workflows/release.yml` runs on `v*` tags (or manually from Actions):
 
-1. Builds Linux AppImage + `.deb` (Ubuntu 24.04) and Windows NSIS installer.
+1. Builds Linux AppImage (Ubuntu 24.04) and Windows NSIS installer.
 2. Signs updater bundles with the private key secret.
 3. Creates a GitHub Release named `SSDP vX.Y.Z`.
 4. Uploads installers, `.sig` files, and `latest.json`.
@@ -189,7 +184,7 @@ https://github.com/alokyndotcom/SSDP-Desktop/releases/latest/download/latest.jso
 - **Offline saving:** folder for WebP copies when offline.
 - **Startup:** toggle to launch SSDP in the tray when you sign in to your computer.
 - **SSDP account:** Connect with SSDP / Disconnect and connection status.
-- **Updates:** current version, Check, Download & install, Restart to update.
+- **Updates:** current version, Check, Download & install (restarts automatically after install). The tray menu also has **Check for Updates…**.
 - Closing the window hides it to the tray; **Exit** quits.
 
 ## Troubleshooting

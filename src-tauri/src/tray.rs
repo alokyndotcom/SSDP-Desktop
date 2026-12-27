@@ -9,13 +9,26 @@ pub const APP_TRAY_ID: &str = "main-tray";
 pub fn build_tray_menu<R: Runtime>(app: &AppHandle<R>, logged_in: bool) -> tauri::Result<Menu<R>> {
     let login_label = if logged_in { "Logout" } else { "Login…" };
     let login_item = MenuItem::with_id(app, "login", login_label, true, None::<&str>)?;
+    let check_updates_item = MenuItem::with_id(
+        app,
+        "check_updates",
+        "Check for Updates…",
+        true,
+        None::<&str>,
+    )?;
     let settings_item = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
     let exit_item = MenuItem::with_id(app, "exit", "Exit", true, None::<&str>)?;
 
     Menu::with_items(
         app,
-        &[&login_item, &settings_item, &separator, &exit_item],
+        &[
+            &login_item,
+            &check_updates_item,
+            &settings_item,
+            &separator,
+            &exit_item,
+        ],
     )
 }
 

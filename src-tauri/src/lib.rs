@@ -2,6 +2,7 @@ mod capture;
 mod clipboard;
 mod commands;
 mod config;
+mod integration;
 mod state;
 mod tray;
 mod updater;
@@ -9,7 +10,7 @@ mod updater;
 use std::sync::Mutex;
 
 use tauri::tray::TrayIconBuilder;
-use tauri::{Manager, WindowEvent};
+use tauri::{Emitter, Manager, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri_plugin_notification::NotificationExt;
 
@@ -40,8 +41,10 @@ pub fn run() {
         .setup(|app| {
             let config_path = app.path().app_config_dir()?.join("config.json");
             let mut cfg = load_config(&config_path);
+            let config_existed = config_path.exists();
             cfg.logged_in = !cfg.refresh_token.trim().is_empty();
-            if !config_path.exists() {
+            let integrated = integration::apply(app.handle(), &mut cfg);
+            if integrated || !config_existed {
                 let _ = save_config(&config_path, &cfg);
             }
 
@@ -65,6 +68,10 @@ pub fn run() {
                 .show_menu_on_left_click(true)
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "login" => toggle_login(app),
+                    "check_updates" => {
+                        show_settings(app);
+                        let _ = app.emit_to("settings", "check-updates", ());
+                    }
                     "settings" => show_settings(app),
                     "exit" => app.exit(0),
                     _ => {}
