@@ -140,7 +140,7 @@ fn restore_desktop_printscreen(released: &[(String, String, String)]) {
 mod win_hook {
     use std::mem::zeroed;
     use std::ptr;
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::sync::mpsc;
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -154,14 +154,16 @@ mod win_hook {
         REG_DWORD,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, DispatchMessageW, GetMessageW, SetTimer, SetWindowsHookExW,
-        TranslateMessage, UnhookWindowsHookEx, KBDLLHOOKSTRUCT, MSG, WH_KEYBOARD_LL, WM_KEYDOWN,
-        WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER,
+        CallNextHookEx, DispatchMessageW, GetMessageW, PeekMessageW, SendMessageTimeoutW,
+        SetTimer, SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, KBDLLHOOKSTRUCT, MSG,
+        PM_NOREMOVE, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_SETTINGCHANGE, WM_SYSKEYDOWN,
+        WM_SYSKEYUP, WM_TIMER,
     };
 
     use super::{APP_HANDLE, PRINTSCREEN_MODE, PRINTSCREEN_PASSTHROUGH};
 
     static LAST_TRIGGER: AtomicU64 = AtomicU64::new(0);
+    static PRINTSCREEN_SWALLOWED: AtomicBool = AtomicBool::new(false);
 
     fn key_down(vk: i32) -> bool {
         unsafe { GetAsyncKeyState(vk) < 0 }
@@ -185,8 +187,17 @@ mod win_hook {
         {
             let message = wparam as u32;
             let info = *(lparam as *const KBDLLHOOKSTRUCT);
-            if is_plain_printscreen(&info) {
-                if message == WM_KEYDOWN || message == WM_SYSKEYDOWN {
+            if info.vkCode == VK_SNAPSHOT as u32 {
+                if PRINTSCREEN_SWALLOWED.load(Ordering::Relaxed) {
+                    if message == WM_KEYUP || message == WM_SYSKEYUP {
+                        PRINTSCREEN_SWALLOWED.store(false, Ordering::Relaxed);
+                    }
+                    return 1;
+                }
+                if (message == WM_KEYDOWN || message == WM_SYSKEYDOWN)
+                    && is_plain_printscreen(&info)
+                {
+                    PRINTSCREEN_SWALLOWED.store(true, Ordering::Relaxed);
                     let now = SystemTime::now()
                         .duration_since(UNIX_EPOCH)
                         .map(|d| d.as_millis() as u64)
@@ -201,12 +212,6 @@ mod win_hook {
                             });
                         }
                     }
-                }
-                if message == WM_KEYDOWN
-                    || message == WM_KEYUP
-                    || message == WM_SYSKEYDOWN
-                    || message == WM_SYSKEYUP
-                {
                     return 1;
                 }
             }
@@ -216,10 +221,6 @@ mod win_hook {
 
     pub fn disable_snipping_tool() {
         let subkey: Vec<u16> = "Control Panel\\Keyboard"
-            .encode_utf16()
-            .chain(std::iter::once(0))
-            .collect();
-        let name: Vec<u16> = "PrintScreenKeyForSnippingEnabled"
             .encode_utf16()
             .chain(std::iter::once(0))
             .collect();
@@ -236,21 +237,47 @@ mod win_hook {
                 return;
             }
             let value: u32 = 0;
-            let _ = RegSetValueExW(
-                key,
-                name.as_ptr(),
-                0,
-                REG_DWORD,
-                &value as *const u32 as *const u8,
-                std::mem::size_of::<u32>() as u32,
-            );
+            for value_name in [
+                "PrintScreenKeyForSnippingEnabled",
+                "PrintScreenKeyForSnippingTool",
+            ] {
+                let name: Vec<u16> = value_name
+                    .encode_utf16()
+                    .chain(std::iter::once(0))
+                    .collect();
+                let _ = RegSetValueExW(
+                    key,
+                    name.as_ptr(),
+                    0,
+                    REG_DWORD,
+                    &value as *const u32 as *const u8,
+                    std::mem::size_of::<u32>() as u32,
+                );
+            }
             RegCloseKey(key);
+
+            let section: Vec<u16> = "Control Panel\\Keyboard"
+                .encode_utf16()
+                .chain(std::iter::once(0))
+                .collect();
+            let mut result: usize = 0;
+            SendMessageTimeoutW(
+                0xFFFFusize as *mut core::ffi::c_void,
+                WM_SETTINGCHANGE,
+                0,
+                section.as_ptr() as LPARAM,
+                0x0002,
+                100,
+                &mut result,
+            );
         }
     }
 
     pub fn install() -> bool {
         let (tx, rx) = mpsc::sync_channel::<bool>(1);
         std::thread::spawn(move || unsafe {
+            let mut queue_msg: MSG = zeroed();
+            PeekMessageW(&mut queue_msg, ptr::null_mut(), 0, 0, PM_NOREMOVE);
             let mut hook = SetWindowsHookExW(
                 WH_KEYBOARD_LL,
                 Some(hook_proc),

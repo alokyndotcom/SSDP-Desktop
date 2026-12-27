@@ -1,6 +1,6 @@
 [package]
 name = "ssdp"
-version = "0.3.14"
+version = "0.3.15"
 description = "SSDP Desktop - screenshot to link, from your tray"
 authors = ["Alokyn"]
 homepage = "https://ssdp.cc"

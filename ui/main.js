@@ -403,7 +403,7 @@ function applySettings(settings, { preserveShortcutPending = false } = {}) {
   cloudSending = settings.cloud_sending !== false;
   renderCloudSending();
   if (offlineDirInput) offlineDirInput.value = settings.offline_save_dir || "";
-  versionEl.textContent = `v${settings.version || "0.3.14"}`;
+  versionEl.textContent = `v${settings.version || "0.3.15"}`;
   renderShortcutError(settings.shortcut_error);
   renderOfflineError(null);
   setAuthState(!!settings.logged_in, settings.account_email || "");
