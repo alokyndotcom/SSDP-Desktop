@@ -14,8 +14,9 @@ Built with **Rust + Tauri 2** and a small static HTML/CSS/JS UI in `ui/`.
 - Single instance: launching SSDP again focuses the existing tray app instead of starting a second copy.
 - Global screenshot shortcut, default `PrintScreen`. In Settings click **Record**, press the key combination, then **Save**. `Esc` cancels recording. On Windows a dedicated low-level keyboard hook takes `PrintScreen` before Snipping Tool (with a 15-second watchdog that reinstalls the hook if Windows drops it), disables the Windows "Use the Print Screen key to open Snipping Tool" setting, and keeps a global-hotkey backup; on Linux X11 the app frees a conflicting Cinnamon/GNOME `PrintScreen` binding (and restores it if registration still fails) so the SSDP overlay opens instead of the system tool.
 - Press the shortcut, drag a region across one or more monitors, and the crop is copied to the clipboard as an image.
-- **Online saving:** connected captures are compressed to WebP (adaptive quality, target 600 KB or less), uploaded to `ssdp.cc`, and the link replaces the clipboard image.
-- **Offline saving:** disconnected captures stay on the clipboard and are saved as lossless PNG files in the Offline saving folder (default `~/Pictures/SSDP`). Click the folder path in Settings to open the native folder picker; the folder is created automatically on startup if missing.
+- **Cloud sending:** toggle in Settings (on by default). When on and connected, captures are compressed to WebP (adaptive quality, target 600 KB or less), uploaded to `ssdp.cc`, and the link replaces the clipboard image. When off, captures stay local.
+- **Offline saving:** disconnected captures (or Cloud sending off) stay on the clipboard and are saved as lossless PNG files in the Offline saving folder (default `~/Pictures/SSDP`). Click the folder path in Settings to open the native folder picker; the folder is created automatically on startup if missing.
+- **Windows capture:** uses Windows Graphics Capture (`xcap` `wgc` feature) and forces opaque alpha, avoiding GDI capture artifacts/green lines and transparent clipboard images.
 - Browser device login with short-lived access tokens (1 hour) and rotating refresh tokens (90 days). No static API token is stored.
 - Connection heartbeat every 30 minutes, updated after every capture.
 - System notification when the app starts, showing the current capture shortcut.
@@ -188,6 +189,7 @@ https://github.com/alokyndotcom/SSDP-Desktop/releases/latest/download/latest.jso
 ## Settings
 
 - **Image Hosting:** shortcut recorder + link expiry (`No expiry`, `1 hour`, `1 day`, `1 week`, `1 month`).
+- **Cloud sending:** switch to upload captures to SSDP or keep them local (clipboard + PNG offline).
 - **Offline saving:** folder for PNG copies when offline (click the path to open the OS folder picker; missing folder is created at startup).
 - **Startup:** toggle to launch SSDP in the tray when you sign in to your computer.
 - **SSDP account:** Connect with SSDP / Disconnect and connection status.

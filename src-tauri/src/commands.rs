@@ -42,6 +42,7 @@ pub fn save_settings(
     state: State<'_, AppState>,
     shortcut: String,
     expiry: String,
+    cloud_sending: bool,
     offline_save_dir: String,
 ) -> Result<SettingsPayload, String> {
     let new_shortcut = normalize_shortcut(&shortcut)?;
@@ -63,6 +64,7 @@ pub fn save_settings(
                 let mut guard = state.config.lock().unwrap_or_else(|e| e.into_inner());
                 guard.shortcut = new_shortcut;
                 guard.expiry = new_expiry;
+                guard.cloud_sending = cloud_sending;
                 guard.offline_save_dir = offline_dir.clone();
                 guard.clone()
             };

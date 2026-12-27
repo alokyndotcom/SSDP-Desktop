@@ -122,12 +122,18 @@ fn capture_monitor_raw(id: u32) -> Option<RawShot> {
     let monitors = xcap::Monitor::all().ok()?;
     let monitor = monitors.into_iter().find(|m| m.id().ok() == Some(id))?;
     let image = monitor.capture_image().ok()?;
+    let width = image.width();
+    let height = image.height();
+    let mut rgba = image.into_raw();
+    for pixel in rgba.chunks_exact_mut(4) {
+        pixel[3] = 255;
+    }
     Some(RawShot {
         x: monitor.x().ok()?,
         y: monitor.y().ok()?,
-        width: image.width(),
-        height: image.height(),
-        rgba: image.into_raw(),
+        width,
+        height,
+        rgba,
     })
 }
 
@@ -360,7 +366,7 @@ pub fn complete_selection(
 
     let upload_enabled = {
         let cfg = state.config.lock().unwrap_or_else(|e| e.into_inner());
-        cfg.logged_in && !cfg.refresh_token.trim().is_empty()
+        cfg.cloud_sending && cfg.logged_in && !cfg.refresh_token.trim().is_empty()
     };
 
     if upload_enabled {

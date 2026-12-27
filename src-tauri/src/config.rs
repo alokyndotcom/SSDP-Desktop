@@ -24,6 +24,8 @@ pub struct Config {
     pub account_email: String,
     #[serde(default = "default_expiry")]
     pub expiry: String,
+    #[serde(default = "default_true")]
+    pub cloud_sending: bool,
     #[serde(default)]
     pub offline_save_dir: String,
     #[serde(default)]
@@ -40,6 +42,10 @@ fn default_expiry() -> String {
     "never".to_string()
 }
 
+fn default_true() -> bool {
+    true
+}
+
 impl Default for Config {
     fn default() -> Self {
         Self {
@@ -51,6 +57,7 @@ impl Default for Config {
             refresh_expires_at: 0,
             account_email: String::new(),
             expiry: default_expiry(),
+            cloud_sending: true,
             offline_save_dir: String::new(),
             desktop_setup_done: false,
             appimage_path: String::new(),
@@ -65,6 +72,7 @@ pub struct SettingsPayload {
     pub version: String,
     pub shortcut_error: Option<String>,
     pub expiry: String,
+    pub cloud_sending: bool,
     pub offline_save_dir: String,
     pub account_email: String,
     pub access_token: String,
@@ -84,6 +92,7 @@ pub fn make_settings_payload(
         version: env!("CARGO_PKG_VERSION").to_string(),
         shortcut_error,
         expiry: cfg.expiry.clone(),
+        cloud_sending: cfg.cloud_sending,
         offline_save_dir,
         account_email: cfg.account_email.clone(),
         access_token: cfg.access_token.clone(),

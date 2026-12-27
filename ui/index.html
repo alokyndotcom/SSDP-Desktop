@@ -21,7 +21,7 @@
         <span class="crumb">Settings</span>
       </div>
       <div class="topbar-actions">
-        <span id="version" class="mono-meta">v0.3.13</span>
+        <span id="version" class="mono-meta">v0.3.14</span>
         <button id="supportBtn" class="btn btn-outline btn-compact" type="button">Support</button>
       </div>
     </header>
@@ -84,6 +84,28 @@
           Online saving uploads the capture (WebP, target 600 KB or less) and copies its link. Offline saving
           copies the image to your clipboard and writes a PNG file here.
         </p>
+      </section>
+
+      <section class="card">
+        <div class="setting-row">
+          <div class="card-heading">
+            <p class="eyebrow">Cloud sending</p>
+            <p class="desc">
+              Upload captures to SSDP and copy the link. Turn off to keep captures local: the image stays in
+              your clipboard and is saved as a PNG in the offline folder.
+            </p>
+          </div>
+          <button
+            id="cloudSendingToggle"
+            class="switch"
+            type="button"
+            role="switch"
+            aria-checked="true"
+            aria-label="Cloud sending"
+          >
+            <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+          </button>
+        </div>
       </section>
 
       <section class="card">

@@ -24,6 +24,7 @@ const recordShortcutBtn = document.getElementById("recordShortcutBtn");
 
 const autostartToggle = document.getElementById("autostartToggle");
 const autostartError = document.getElementById("autostartError");
+const cloudSendingToggle = document.getElementById("cloudSendingToggle");
 
 const updateStatus = document.getElementById("updateStatus");
 const updateNotes = document.getElementById("updateNotes");
@@ -53,6 +54,8 @@ let savedShortcut = "PrintScreen";
 let recorder = null;
 let autostartEnabled = false;
 let autostartBusy = false;
+let cloudSending = true;
+let cloudSendingBusy = false;
 let offlinePickBusy = false;
 
 let smoothTarget = null;
@@ -148,10 +151,12 @@ function renderAccount() {
   } else if (connection === "online") {
     authStateEl.textContent = "Connected";
     authStateEl.classList.add("status-on");
-    accountSubEl.textContent = `${accountEmail} - Online saving`;
+    accountSubEl.textContent = `${accountEmail} - ${cloudSending ? "Online saving" : "Cloud sending off"}`;
     heartbeatMetaEl.textContent = lastHeartbeatAt
       ? `Heartbeat OK at ${clockLabel(lastHeartbeatAt)}`
-      : "Online saving";
+      : cloudSending
+        ? "Online saving"
+        : "Connected - cloud sending is off";
   } else if (connection === "offline") {
     authStateEl.textContent = "Offline";
     authStateEl.classList.add("status-off");
@@ -297,6 +302,32 @@ function renderAutostart() {
   autostartToggle.disabled = autostartBusy || connecting;
 }
 
+function renderCloudSending() {
+  cloudSendingToggle.setAttribute("aria-checked", cloudSending ? "true" : "false");
+  cloudSendingToggle.disabled = cloudSendingBusy || connecting;
+}
+
+async function toggleCloudSending() {
+  if (!tauri || cloudSendingBusy) return;
+  const next = !cloudSending;
+  cloudSending = next;
+  cloudSendingBusy = true;
+  renderCloudSending();
+  const ok = await savePreferences({
+    usePendingShortcut: false,
+    preserveShortcutPending: true,
+    silent: true,
+  });
+  cloudSendingBusy = false;
+  if (ok) {
+    showToast(next ? "Cloud sending on" : "Cloud sending off - captures stay local", "ok");
+  } else {
+    cloudSending = !next;
+    showToast("Could not update cloud sending", "error");
+  }
+  renderCloudSending();
+}
+
 async function loadAutostart() {
   if (!tauri) return;
   try {
@@ -345,6 +376,7 @@ function setConnecting(value) {
   connectBtn.textContent = value ? "Waiting for approval…" : "Connect with SSDP";
   syncSaveButtons();
   renderAutostart();
+  renderCloudSending();
 }
 
 function stopPolling() {
@@ -368,8 +400,10 @@ function applySettings(settings, { preserveShortcutPending = false } = {}) {
   savedShortcut = settings.shortcut || "PrintScreen";
   recorder.setCurrent(savedShortcut, { preservePending: preserveShortcutPending });
   expirySelect.value = settings.expiry || "never";
+  cloudSending = settings.cloud_sending !== false;
+  renderCloudSending();
   if (offlineDirInput) offlineDirInput.value = settings.offline_save_dir || "";
-  versionEl.textContent = `v${settings.version || "0.3.13"}`;
+  versionEl.textContent = `v${settings.version || "0.3.14"}`;
   renderShortcutError(settings.shortcut_error);
   renderOfflineError(null);
   setAuthState(!!settings.logged_in, settings.account_email || "");
@@ -415,8 +449,8 @@ async function chooseOfflineFolder() {
 }
 
 async function savePreferences(options = {}) {
-  if (!tauri) return;
-  if (recorder.isRecording() || recorder.isBusy()) return;
+  if (!tauri) return false;
+  if (recorder.isRecording() || recorder.isBusy()) return false;
   renderShortcutError(null);
   renderOfflineError(null);
 
@@ -433,12 +467,14 @@ async function savePreferences(options = {}) {
     const settings = await tauri.core.invoke("save_settings", {
       shortcut,
       expiry: expirySelect.value,
+      cloudSending,
       offlineSaveDir: offline_save_dir,
     });
     applySettings(settings, {
       preserveShortcutPending: options.preserveShortcutPending === true && recorder.hasPending(),
     });
     if (!options.silent) showToast(options.successToast || "Settings saved", "ok");
+    return true;
   } catch (err) {
     const message = typeof err === "string" ? err : (err && err.message) || String(err);
     if (/offline|folder/i.test(message)) {
@@ -447,6 +483,7 @@ async function savePreferences(options = {}) {
       renderShortcutError(message);
     }
     showToast("Settings not saved", "error");
+    return false;
   } finally {
     buttons.forEach((button, index) => {
       button.disabled = wasDisabled[index];
@@ -623,6 +660,7 @@ if (supportBtn) {
 connectBtn.addEventListener("click", connect);
 disconnectBtn.addEventListener("click", disconnect);
 autostartToggle.addEventListener("click", () => void toggleAutostart());
+cloudSendingToggle.addEventListener("click", () => void toggleCloudSending());
 
 if (offlineDirInput) {
   offlineDirInput.addEventListener("click", () => void chooseOfflineFolder());
@@ -655,9 +693,10 @@ async function wireEvents() {
   });
 
   await listen("screenshot-saved-offline", (event) => {
-    markConnection(false);
+    if (cloudSending) markConnection(false);
     const path = event.payload ? String(event.payload) : "";
-    showToast(path ? `Saved offline: ${path}` : "Saved offline", "ok");
+    const prefix = cloudSending ? "Saved offline" : "Saved";
+    showToast(path ? `${prefix}: ${path}` : prefix, "ok");
   });
 
   await listen("screenshot-offline-error", (event) => {

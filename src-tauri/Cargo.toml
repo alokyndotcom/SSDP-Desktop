@@ -1,6 +1,6 @@
 [package]
 name = "ssdp"
-version = "0.3.13"
+version = "0.3.14"
 description = "SSDP Desktop - screenshot to link, from your tray"
 authors = ["Alokyn"]
 homepage = "https://ssdp.cc"
@@ -27,7 +27,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 url = "2"
 arboard = "3"
-xcap = "0.10"
+xcap = { version = "0.10", features = ["wgc"] }
 base64 = "0.22"
 jpeg-encoder = { version = "0.7", features = ["simd"] }
 image-webp = "0.2"
