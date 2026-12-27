@@ -2,6 +2,7 @@ mod capture;
 mod clipboard;
 mod commands;
 mod config;
+mod imaging;
 mod integration;
 mod state;
 mod tray;
@@ -24,6 +25,7 @@ pub fn run() {
             show_settings(app);
         }))
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             None,
@@ -46,6 +48,14 @@ pub fn run() {
             let integrated = integration::apply(app.handle(), &mut cfg);
             if integrated || !config_existed {
                 let _ = save_config(&config_path, &cfg);
+            }
+
+            let offline_dir = config::resolve_offline_dir(app.handle(), &cfg.offline_save_dir);
+            if let Err(err) = std::fs::create_dir_all(&offline_dir) {
+                eprintln!(
+                    "[ssdp] could not create offline folder {}: {err}",
+                    offline_dir.display()
+                );
             }
 
             let mut shortcut_error: Option<String> = None;
@@ -124,6 +134,7 @@ pub fn run() {
             commands::set_shortcut_recording,
             commands::get_autostart,
             commands::set_autostart,
+            commands::pick_offline_folder,
             commands::save_tokens,
             commands::copy_text,
             commands::save_offline_copy,

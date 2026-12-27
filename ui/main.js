@@ -53,6 +53,7 @@ let savedShortcut = "PrintScreen";
 let recorder = null;
 let autostartEnabled = false;
 let autostartBusy = false;
+let offlinePickBusy = false;
 
 let smoothTarget = null;
 let smoothRaf = 0;
@@ -368,7 +369,7 @@ function applySettings(settings, { preserveShortcutPending = false } = {}) {
   recorder.setCurrent(savedShortcut, { preservePending: preserveShortcutPending });
   expirySelect.value = settings.expiry || "never";
   if (offlineDirInput) offlineDirInput.value = settings.offline_save_dir || "";
-  versionEl.textContent = `v${settings.version || "0.3.8"}`;
+  versionEl.textContent = `v${settings.version || "0.3.9"}`;
   renderShortcutError(settings.shortcut_error);
   renderOfflineError(null);
   setAuthState(!!settings.logged_in, settings.account_email || "");
@@ -387,6 +388,29 @@ async function loadSettings() {
   } catch (err) {
     renderShortcutError(String(err));
     return false;
+  }
+}
+
+async function chooseOfflineFolder() {
+  if (!tauri || offlinePickBusy) return;
+  offlinePickBusy = true;
+  renderOfflineError(null);
+  try {
+    const picked = await tauri.core.invoke("pick_offline_folder");
+    if (picked) {
+      if (offlineDirInput) offlineDirInput.value = picked;
+      await savePreferences({
+        usePendingShortcut: false,
+        preserveShortcutPending: true,
+        successToast: "Offline folder saved",
+      });
+    }
+  } catch (err) {
+    const message = typeof err === "string" ? err : (err && err.message) || String(err);
+    renderOfflineError(message);
+    showToast("Could not open folder picker", "error");
+  } finally {
+    offlinePickBusy = false;
   }
 }
 
@@ -601,13 +625,11 @@ disconnectBtn.addEventListener("click", disconnect);
 autostartToggle.addEventListener("click", () => void toggleAutostart());
 
 if (offlineDirInput) {
+  offlineDirInput.addEventListener("click", () => void chooseOfflineFolder());
   offlineDirInput.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") {
+    if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
-      void savePreferences({
-        usePendingShortcut: false,
-        preserveShortcutPending: true,
-      });
+      void chooseOfflineFolder();
     }
   });
 }

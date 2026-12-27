@@ -1,9 +1,11 @@
 use std::fs;
+use std::path::Path;
 use std::process::Command;
 
 use base64::Engine;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_autostart::ManagerExt;
+use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_global_shortcut::GlobalShortcutExt;
 
 use crate::clipboard;
@@ -11,6 +13,7 @@ use crate::config::{
     make_settings_payload, normalize_expiry, normalize_shortcut, resolve_offline_dir,
     save_config, save_offline_bytes, SettingsPayload,
 };
+use crate::imaging;
 use crate::state::AppState;
 use crate::tray::{build_tray_menu, APP_TRAY_ID};
 
@@ -139,6 +142,40 @@ pub fn set_autostart(app: AppHandle, enabled: bool) -> Result<bool, String> {
 }
 
 #[tauri::command]
+pub async fn pick_offline_folder(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<String>, String> {
+    let configured = state
+        .config
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .offline_save_dir
+        .clone();
+    let current = resolve_offline_dir(&app, &configured);
+    let start_dir = if current.is_dir() {
+        current
+    } else {
+        current
+            .parent()
+            .filter(|parent| parent.is_dir())
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| app.path().home_dir().unwrap_or_default())
+    };
+    let mut picker = app.dialog().file();
+    if start_dir.is_dir() {
+        picker = picker.set_directory(&start_dir);
+    }
+    match picker.blocking_pick_folder() {
+        Some(folder) => {
+            let path = folder.into_path().map_err(|err| err.to_string())?;
+            Ok(Some(path.to_string_lossy().to_string()))
+        }
+        None => Ok(None),
+    }
+}
+
+#[tauri::command]
 pub fn save_tokens(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -205,19 +242,20 @@ pub fn save_offline_copy(
     webp_base64: String,
 ) -> Result<String, String> {
     const MAX_OFFLINE_BYTES: usize = 64 * 1024 * 1024;
-    let bytes = base64::engine::general_purpose::STANDARD
+    let webp = base64::engine::general_purpose::STANDARD
         .decode(webp_base64.as_bytes())
         .map_err(|e| format!("Invalid image data: {e}"))?;
-    if bytes.len() > MAX_OFFLINE_BYTES {
+    if webp.len() > MAX_OFFLINE_BYTES {
         return Err("Image is too large to save offline.".to_string());
     }
+    let png = imaging::webp_to_png(&webp)?;
     let configured = state
         .config
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .offline_save_dir
         .clone();
-    match save_offline_bytes(&app, &configured, &bytes) {
+    match save_offline_bytes(&app, &configured, &png) {
         Ok(path) => {
             let _ = app.emit("screenshot-saved-offline", path.clone());
             Ok(path)

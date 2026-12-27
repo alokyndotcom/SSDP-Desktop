@@ -306,6 +306,12 @@ input[type="text"]::placeholder {
   color: var(--muted);
 }
 
+input.path-input {
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 input[type="text"]:focus,
 .card select:focus {
   border-color: var(--primary);

@@ -193,10 +193,10 @@ pub fn save_offline_bytes<R: Runtime>(
         .map_err(|e| format!("Could not create offline folder {}: {e}", dir.display()))?;
 
     let stamp = offline_file_stamp();
-    let mut path = dir.join(format!("ssdp-{stamp}.webp"));
+    let mut path = dir.join(format!("ssdp-{stamp}.png"));
     let mut suffix = 2u32;
     while path.exists() {
-        path = dir.join(format!("ssdp-{stamp}-{suffix}.webp"));
+        path = dir.join(format!("ssdp-{stamp}-{suffix}.png"));
         suffix += 1;
     }
     fs::write(&path, bytes).map_err(|e| format!("Could not save {}: {e}", path.display()))?;

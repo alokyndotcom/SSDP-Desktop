@@ -1,6 +1,5 @@
 use std::time::Instant;
 
-use base64::Engine;
 use tauri::webview::WebviewWindowBuilder;
 use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Position, Runtime, Size, State,
@@ -8,6 +7,7 @@ use tauri::{
 };
 use crate::clipboard;
 use crate::config::save_offline_bytes;
+use crate::imaging;
 use crate::state::{AppState, CapturedDesktop};
 
 const OVERLAY_LABEL: &str = "overlay-desktop";
@@ -203,10 +203,7 @@ fn capture_virtual_desktop() -> Result<CapturedDesktop, String> {
             jpeg_encoder::ColorType::Rgba,
         )
         .map_err(|e| format!("JPEG encode failed: {e}"))?;
-    let jpeg_data_url = format!(
-        "data:image/jpeg;base64,{}",
-        base64::engine::general_purpose::STANDARD.encode(jpeg)
-    );
+    let jpeg_data_url = format!("data:image/jpeg;base64,{}", imaging::encode_base64(&jpeg));
     eprintln!(
         "[ssdp] capture={}ms compose={}ms jpeg+base64={}ms ({}x{})",
         t_capture.as_millis(),
@@ -257,8 +254,10 @@ pub fn begin_region_selection<R: Runtime>(app: &AppHandle<R>) {
     }
 
     if let Some(window) = app.get_webview_window(OVERLAY_LABEL) {
+        let _ = window.set_always_on_top(true);
         let _ = window.show();
         let _ = window.set_focus();
+        let _ = window.set_always_on_top(true);
         let _ = app.emit_to(OVERLAY_LABEL, "overlay-show", ());
         eprintln!(
             "[ssdp] overlay shown in {} ms",
@@ -285,30 +284,6 @@ pub fn get_overlay_snapshot(state: State<'_, AppState>) -> Result<String, String
 pub fn cancel_selection(app: AppHandle, state: State<'_, AppState>) {
     hide_overlay(&app);
     *state.capture.lock().unwrap_or_else(|e| e.into_inner()) = None;
-}
-
-fn encode_webp(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> {
-    const TARGET_BYTES: usize = 600 * 1024;
-    let mut best: Option<Vec<u8>> = None;
-    for quality in [82u8, 68, 55] {
-        let mut out = Vec::new();
-        let mut encoder = image_webp::WebPEncoder::new(&mut out);
-        let mut params = image_webp::EncoderParams::default();
-        params.use_lossy = true;
-        params.lossy_quality = quality;
-        encoder.set_params(params);
-        encoder
-            .encode(rgba, width, height, image_webp::ColorType::Rgba8)
-            .map_err(|e| format!("WebP encode failed: {e}"))?;
-        let fits = out.len() <= TARGET_BYTES;
-        if best.as_ref().map_or(true, |b| out.len() < b.len()) {
-            best = Some(out);
-        }
-        if fits {
-            break;
-        }
-    }
-    best.ok_or_else(|| "WebP encode produced no output".to_string())
 }
 
 #[tauri::command]
@@ -385,30 +360,33 @@ pub fn complete_selection(
         cfg.logged_in && !cfg.refresh_token.trim().is_empty()
     };
 
-    let webp = encode_webp(&cropped, sw, sh)?;
-    let webp_base64 = if upload_enabled {
-        Some(base64::engine::general_purpose::STANDARD.encode(&webp))
-    } else {
-        let configured = state
-            .config
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .offline_save_dir
-            .clone();
-        match save_offline_bytes(&app, &configured, &webp) {
-            Ok(path) => {
-                let _ = app.emit("screenshot-saved-offline", path);
-            }
-            Err(err) => {
-                let _ = app.emit("screenshot-offline-error", err);
-            }
-        }
-        None
-    };
+    if upload_enabled {
+        let webp = imaging::encode_webp(&cropped, sw, sh)?;
+        return Ok(SelectionResult {
+            width: sw,
+            height: sh,
+            webp_base64: Some(imaging::encode_base64(&webp)),
+        });
+    }
 
+    let png = imaging::encode_png(&cropped, sw, sh)?;
+    let configured = state
+        .config
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .offline_save_dir
+        .clone();
+    match save_offline_bytes(&app, &configured, &png) {
+        Ok(path) => {
+            let _ = app.emit("screenshot-saved-offline", path);
+        }
+        Err(err) => {
+            let _ = app.emit("screenshot-offline-error", err);
+        }
+    }
     Ok(SelectionResult {
         width: sw,
         height: sh,
-        webp_base64,
+        webp_base64: None,
     })
 }
