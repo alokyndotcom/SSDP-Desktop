@@ -153,13 +153,13 @@ git push origin main --follow-tags
 
 Or use **Actions → Release desktop app → Run workflow**; the tag is created from the version in `src-tauri/tauri.conf.json`.
 
-`scripts/configure-updater.mjs` rewrites the updater endpoint in CI to:
+The updater endpoint is:
 
 ```
-https://github.com/<owner>/<repo>/releases/latest/download/latest.json
+https://github.com/alokyndotcom/SSDP-Desktop/releases/latest/download/latest.json
 ```
 
-Local builds keep the `OWNER/REPO` placeholder until that script runs, so manual update checks fail locally unless you set your repo endpoint (or run `GITHUB_REPOSITORY=owner/repo node scripts/configure-updater.mjs`).
+`scripts/configure-updater.mjs` verifies/replaces the endpoint in CI from `GITHUB_REPOSITORY` and checks that the pushed tag matches the app version.
 
 ### How updates work in the app
 
