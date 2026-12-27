@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/og.png" alt="SSDP - Simple Secure Dump Place" width="720" />
+</p>
+
 # SSDP Desktop App
 
 Tray app for Linux and Windows that turns a screen region into an SSDP link. It is images-only: short links and text pastes live on `ssdp.cc`. See [SSDP.md](SSDP.md) for the website, Worker API, and Cloudflare deployment.
